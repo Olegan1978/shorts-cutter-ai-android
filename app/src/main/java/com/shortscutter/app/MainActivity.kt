@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
             isFillViewport = true
             clipToPadding = false
             setBackgroundColor(0xFF101522.toInt())
-            addView(layout, ScrollView.LayoutParams(
+            addView(layout, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
