@@ -57,6 +57,14 @@ class MainActivity : ComponentActivity() {
     private var selectedVideo: Uri? = null
     private var videoDurationMs = 0L
     private var clipLengthSeconds = 30
+    private enum class VideoFormat(val label: String, val width: Int, val height: Int) {
+        VERTICAL("9:16", 1080, 1920),
+        LANDSCAPE("16:9", 1920, 1080),
+        SQUARE("1:1", 1080, 1080),
+        PORTRAIT("4:5", 1080, 1350)
+    }
+    private var selectedFormat = VideoFormat.VERTICAL
+    private lateinit var formatButtons: List<Button>
     private val worker = Executors.newSingleThreadExecutor()
 
     private val videoPicker =
@@ -108,6 +116,31 @@ class MainActivity : ComponentActivity() {
             textSize = 14f
             setTextColor(0xFF90CAF9.toInt())
             gravity = Gravity.CENTER
+        }
+        val formatTitle = TextView(this).apply {
+            text = "ФОРМАТ ВИДЕО"
+            textSize = 14f
+            setTextColor(0xFF90CAF9.toInt())
+            gravity = Gravity.CENTER
+        }
+        formatButtons = VideoFormat.values().map { format ->
+            Button(this).apply {
+                text = format.label
+                isAllCaps = false
+                setOnClickListener {
+                    selectedFormat = format
+                    updateFormatButtons()
+                    statusInfo.text = "Выбран формат " + format.label + " (" + format.width + "×" + format.height + ")"
+                    updateCreateButtonText()
+                }
+            }
+        }
+        val formatRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        formatButtons.forEach {
+            formatRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         durationButtons = listOf(15, 30, 45, 60).map { seconds ->
             Button(this).apply {
@@ -179,7 +212,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { findSmartMoments() }
         }
         createButton = Button(this).apply {
-            text = "✂ СОЗДАТЬ SHORTS 9:16"
+            text = "✂ СОЗДАТЬ ВИДЕО " + selectedFormat.label
             isEnabled = false
             setOnClickListener { createShorts() }
         }
@@ -193,6 +226,8 @@ class MainActivity : ComponentActivity() {
         layout.addView(subtitle, params())
         layout.addView(selectButton, params())
         layout.addView(videoInfo, params())
+        layout.addView(formatTitle, params())
+        layout.addView(formatRow, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
         layout.addView(videoPreview, LinearLayout.LayoutParams(
@@ -208,6 +243,8 @@ class MainActivity : ComponentActivity() {
         layout.addView(statusInfo, params())
         setContentView(layout)
         updateDurationButtons()
+        updateFormatButtons()
+        updateCreateButtonText()
     }
 
     private fun params(): LinearLayout.LayoutParams =
@@ -220,6 +257,16 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEachIndexed { index, button ->
             button.alpha = if ((index + 1) * 15 == clipLengthSeconds) 1f else 0.65f
         }
+    }
+
+    private fun updateFormatButtons() {
+        formatButtons.forEach { button ->
+            button.alpha = if (button.text == selectedFormat.label) 1f else 0.6f
+        }
+    }
+
+    private fun updateCreateButtonText() {
+        createButton.text = "✂ СОЗДАТЬ ВИДЕО " + selectedFormat.label
     }
 
     private fun showVideoInfo(uri: Uri) {
@@ -239,7 +286,7 @@ class MainActivity : ComponentActivity() {
             }
             val seconds = videoDurationMs / 1000
             videoInfo.text = "📹 $name\n⏱ Длительность: ${seconds / 60} мин. ${seconds % 60} сек."
-            statusInfo.text = "Видео готово. Результат будет вертикальным 9:16."
+            statusInfo.text = "Видео готово. Выбран формат ${selectedFormat.label}."
             createButton.isEnabled = videoDurationMs > 0
             smartButton.isEnabled = videoDurationMs > 0
             manualCutButton.isEnabled = videoDurationMs > 0
@@ -445,14 +492,14 @@ class MainActivity : ComponentActivity() {
         currentClipMs = clipDurationMs
         smartSegments = starts
         totalClips = starts.size
-        statusInfo.text = "Подготовка ${starts.size} клипов 9:16…"
+        statusInfo.text = "Подготовка ${starts.size} клипов ${selectedFormat.label}…"
         exportNextClip(uri)
     }
 
     private fun exportNextClip(uri: Uri) {
         if (currentClip >= totalClips) {
-            statusInfo.text = "Готово! Создано клипов: $totalClips\\nФормат: 1080×1920 (9:16)\\nПапка: Фильмы/ShortsCutter"
-            Toast.makeText(this, "Вертикальные Shorts сохранены: $totalClips", Toast.LENGTH_LONG).show()
+            statusInfo.text = "Готово! Создано клипов: $totalClips\\nФормат: ${selectedFormat.width}×${selectedFormat.height} (${selectedFormat.label})\\nПапка: Фильмы/ShortsCutter"
+            Toast.makeText(this, "Видео " + selectedFormat.label + " сохранено: " + totalClips, Toast.LENGTH_LONG).show()
             createButton.isEnabled = true
             smartButton.isEnabled = true
             return
@@ -473,13 +520,13 @@ class MainActivity : ComponentActivity() {
                         .build()
                 )
                 .build()
-            val verticalEffect = Presentation.createForWidthAndHeight(
-                1080,
-                1920,
+            val formatEffect = Presentation.createForWidthAndHeight(
+                selectedFormat.width,
+                selectedFormat.height,
                 Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             )
             val editedItem = EditedMediaItem.Builder(mediaItem)
-                .setEffects(Effects(emptyList(), listOf(verticalEffect)))
+                .setEffects(Effects(emptyList(), listOf(formatEffect)))
                 .build()
 
             val transformer = Transformer.Builder(this)
