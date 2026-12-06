@@ -17,6 +17,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.graphics.Bitmap
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -87,8 +88,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(28, 30, 28, 30)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
             setBackgroundColor(0xFF101522.toInt())
         }
         val title = TextView(this).apply {
@@ -255,7 +257,16 @@ class MainActivity : ComponentActivity() {
         layout.addView(smartButton, params())
         layout.addView(createButton, params())
         layout.addView(statusInfo, params())
-        setContentView(layout)
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(0xFF101522.toInt())
+            addView(layout, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+        setContentView(scrollView)
         updateDurationButtons()
         updateFormatButtons()
         updateCreateButtonText()
@@ -404,7 +415,8 @@ class MainActivity : ComponentActivity() {
         val uri = selectedVideo ?: return
         smartButton.isEnabled = false
         createButton.isEnabled = false
-        statusInfo.text = "✨ Анализирую изображение и звук…"
+        statusInfo.text = "✨ Анализ запущен. Подожди, это может занять время…"
+        smartButton.text = "⏳ АНАЛИЗИРУЮ…"
         worker.execute {
             try {
                 val starts = analyzeSmartMoments(uri) { done, total ->
@@ -412,6 +424,7 @@ class MainActivity : ComponentActivity() {
                 }
                 runOnUiThread {
                     smartButton.isEnabled = true
+                    smartButton.text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
                     createButton.isEnabled = true
                     if (starts.isEmpty()) {
                         statusInfo.text = "Не удалось найти подходящие фрагменты. Попробуй обычную нарезку."
@@ -423,6 +436,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     smartButton.isEnabled = true
+                    smartButton.text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
                     createButton.isEnabled = true
                     statusInfo.text = "Ошибка анализа: ${e.message ?: "неизвестная ошибка"}"
                 }
@@ -532,9 +546,9 @@ class MainActivity : ComponentActivity() {
             var inputEnded = false
             var outputEnded = false
             var guard = 0
-            while (!outputEnded && guard++ < 200000) {
+            while (!outputEnded && guard++ < 30000) {
                 if (!inputEnded) {
-                    val inputIndex = decoder.dequeueInputBuffer(10000)
+                    val inputIndex = decoder.dequeueInputBuffer(2000)
                     if (inputIndex >= 0) {
                         val inputBuffer = decoder.getInputBuffer(inputIndex)
                         if (inputBuffer != null) {
@@ -550,7 +564,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                val outputIndex = decoder.dequeueOutputBuffer(info, 10000)
+                val outputIndex = decoder.dequeueOutputBuffer(info, 2000)
                 if (outputIndex >= 0) {
                     val outputBuffer = decoder.getOutputBuffer(outputIndex)
                     if (outputBuffer != null && info.size > 0) {
