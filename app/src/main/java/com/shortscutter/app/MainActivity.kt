@@ -547,7 +547,7 @@ class MainActivity : ComponentActivity() {
         val uri = selectedVideo ?: return
         smartButton.isEnabled = false
         createButton.isEnabled = false
-        statusInfo.text = "✨ Анализ запущен. Подожди, это может занять время…"
+        statusInfo.text = "✨ Анализирую смену кадров, звук и паузы. Подожди…"
         smartButton.text = "⏳ АНАЛИЗИРУЮ…"
         worker.execute {
             try {
@@ -639,10 +639,16 @@ class MainActivity : ComponentActivity() {
                 else (scores.subList(first, end).average() / 255.0).coerceIn(0.0, 1.0)
             val audioStart = (start / 1000L).toInt().coerceIn(0, max(0, audioLevels.size - 1))
             val audioEnd = ((start + clipMs) / 1000L).toInt().coerceIn(audioStart, max(0, audioLevels.size - 1))
-            val audioScore = if (audioLevels.isEmpty() || audioEnd < audioStart) 0.0
-                else audioLevels.subList(audioStart, audioEnd + 1).average().coerceIn(0.0, 1.0)
-            val combinedScore = if (audioLevels.isEmpty()) visualScore
-                else visualScore * 0.6 + audioScore * 0.4
+            val audioWindow = if (audioLevels.isEmpty() || audioEnd < audioStart) emptyList()
+                else audioLevels.subList(audioStart, audioEnd + 1)
+            val audioScore = if (audioWindow.isEmpty()) 0.0
+                else audioWindow.average().coerceIn(0.0, 1.0)
+            // Доля активных секунд помогает отсеивать длинные паузы и почти бесшумные участки.
+            // Это оценка активности звука, а не распознавание речи: музыка и шум тоже учитываются.
+            val activeRatio = if (audioWindow.isEmpty()) 0.0
+                else audioWindow.count { it >= 0.10 }.toDouble() / audioWindow.size
+            val combinedScore = if (audioWindow.isEmpty()) visualScore
+                else visualScore * 0.45 + audioScore * 0.35 + activeRatio * 0.20
             candidates.add(start to combinedScore)
             start += 2000L
         }
