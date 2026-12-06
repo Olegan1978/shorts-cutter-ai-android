@@ -15,8 +15,8 @@ import android.widget.EditText
 import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.VideoView
-import android.media.MediaPlayer
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var endTimeInput: EditText
     private lateinit var manualCutButton: Button
     private lateinit var previewButton: Button
-    private lateinit var videoPreview: VideoView
+    private lateinit var videoPreview: PlayerView
+    private var previewPlayer: ExoPlayer? = null
     private val previewHandler = Handler(Looper.getMainLooper())
     private var previewStopTask: Runnable? = null
     private lateinit var durationButtons: List<Button>
@@ -126,8 +127,11 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEach {
             durationRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        videoPreview = VideoView(this).apply {
+        videoPreview = PlayerView(this).apply {
             setBackgroundColor(0xFF000000.toInt())
+            useController = true
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
         previewButton = Button(this).apply {
             text = "▶ ПРЕДПРОСМОТР ФРАГМЕНТА"
@@ -272,23 +276,39 @@ class MainActivity : ComponentActivity() {
         }
 
         previewStopTask?.let { previewHandler.removeCallbacks(it) }
-        videoPreview.stopPlayback()
-        videoPreview.setVideoURI(uri)
-        videoPreview.setOnPreparedListener { player: MediaPlayer ->
-            player.isLooping = false
-            videoPreview.seekTo(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-            videoPreview.start()
-            statusInfo.text = "▶ Предпросмотр: $startSeconds–$endSeconds сек."
-            val stopTask = Runnable {
-                if (videoPreview.isPlaying) videoPreview.pause()
-                statusInfo.text = "Предпросмотр завершён. Можно обрезать этот фрагмент."
-            }
-            previewStopTask = stopTask
-            previewHandler.postDelayed(stopTask, (endMs - startMs))
-        }
-        videoPreview.setOnErrorListener { _, _, _ ->
-            statusInfo.text = "Не удалось воспроизвести предпросмотр этого видео."
-            true
+        previewPlayer?.release()
+        previewPlayer = null
+        try {
+            val clipping = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(startMs)
+                .setEndPositionMs(endMs)
+                .build()
+            val item = MediaItem.Builder()
+                .setUri(uri)
+                .setClippingConfiguration(clipping)
+                .build()
+            val player = ExoPlayer.Builder(this).build()
+            previewPlayer = player
+            videoPreview.player = player
+            player.setMediaItem(item)
+            player.prepare()
+            player.playWhenReady = true
+            statusInfo.text = "▶ Загружаю предпросмотр: $startSeconds–$endSeconds сек."
+            player.addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == androidx.media3.common.Player.STATE_READY) {
+                        statusInfo.text = "▶ Предпросмотр: $startSeconds–$endSeconds сек."
+                    } else if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                        statusInfo.text = "Предпросмотр завершён. Можно обрезать этот фрагмент."
+                    }
+                }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    statusInfo.text = "Ошибка предпросмотра: ${error.message ?: "формат видео не поддерживается"}"
+                }
+            })
+        } catch (e: Exception) {
+            statusInfo.text = "Не удалось запустить предпросмотр: ${e.message ?: "ошибка плеера"}"
         }
     }
 
@@ -545,7 +565,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         previewStopTask?.let { previewHandler.removeCallbacks(it) }
-        videoPreview.stopPlayback()
+        videoPreview.player = null
+        previewPlayer?.release()
+        previewPlayer = null
         currentTransformer?.cancel()
         currentTransformer = null
         worker.shutdown()
