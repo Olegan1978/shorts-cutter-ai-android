@@ -135,13 +135,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Два ряда по две кнопки: все четыре формата видны и доступны на узких экранах.
         val formatRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val formatTopRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        formatButtons.forEach {
-            formatRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val formatBottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
+        formatButtons.forEachIndexed { index, button ->
+            val targetRow = if (index < 2) formatTopRow else formatBottomRow
+            targetRow.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        formatRow.addView(formatTopRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        formatRow.addView(formatBottomRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         durationButtons = listOf(15, 30, 45, 60).map { seconds ->
             Button(this).apply {
                 text = "${seconds} сек."
