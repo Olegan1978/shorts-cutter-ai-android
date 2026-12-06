@@ -640,7 +640,7 @@ class MainActivity : ComponentActivity() {
             val formatEffect = Presentation.createForWidthAndHeight(
                 selectedFormat.width,
                 selectedFormat.height,
-                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                Presentation.LAYOUT_SCALE_TO_FIT
             )
             val editedItem = EditedMediaItem.Builder(mediaItem)
                 .setEffects(Effects(emptyList(), listOf(formatEffect)))
