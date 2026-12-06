@@ -1,9 +1,6 @@
-
 package com.shortscutter.app
 
-import android.app.Activity
 import android.os.Bundle
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.media.MediaMetadataRetriever
@@ -13,17 +10,16 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 
-class MainActivity : Activity() {
-
+class MainActivity : ComponentActivity() {
     private lateinit var videoInfo: TextView
     private lateinit var analyzeButton: Button
     private var selectedVideo: Uri? = null
 
     private val videoPicker =
-        registerForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-        ) { uri ->
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 selectedVideo = uri
                 showVideoInfo(uri)
@@ -100,32 +96,24 @@ class MainActivity : Activity() {
 
     private fun showVideoInfo(uri: Uri) {
         val name = contentResolver.query(
-            uri,
-            null,
-            null,
-            null,
-            null
+            uri, null, null, null, null
         )?.use { cursor ->
-            val index = cursor.getColumnIndex(
-                OpenableColumns.DISPLAY_NAME
-            )
-            if (cursor.moveToFirst() && index >= 0) {
-                cursor.getString(index)
-            } else {
-                "Видео"
-            }
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else "Видео"
         } ?: "Видео"
 
         val duration = try {
             val retriever = MediaMetadataRetriever()
-            retriever.setDataSource(this, uri)
-            val ms = retriever.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_DURATION
-            )?.toLongOrNull() ?: 0L
-            retriever.release()
-
-            val seconds = ms / 1000
-            "%02d:%02d".format(seconds / 60, seconds % 60)
+            try {
+                retriever.setDataSource(this, uri)
+                val ms = retriever.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+                val seconds = ms / 1000
+                "%02d:%02d".format(seconds / 60, seconds % 60)
+            } finally {
+                retriever.release()
+            }
         } catch (e: Exception) {
             "Не определена"
         }
