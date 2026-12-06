@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
                     updateFormatButtons()
                     statusInfo.text = "Выбран формат " + format.label + " (" + format.width + "×" + format.height + ")"
                     updateCreateButtonText()
+                    updatePreviewSize()
                 }
             }
         }
@@ -246,10 +247,7 @@ class MainActivity : ComponentActivity() {
         layout.addView(formatRow, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
-        layout.addView(videoPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            (210 * resources.displayMetrics.density).toInt()
-        ).apply { setMargins(0, 10, 0, 10) })
+        layout.addView(videoPreview, previewLayoutParams())
         layout.addView(previewButton, params())
         layout.addView(manualTitle, params())
         layout.addView(manualTimeRow, params())
@@ -260,16 +258,47 @@ class MainActivity : ComponentActivity() {
         val scrollView = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
+            isVerticalScrollBarEnabled = true
+            setPadding(0, 0, 0, (220 * resources.displayMetrics.density).toInt())
             setBackgroundColor(0xFF101522.toInt())
             addView(layout, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }
+        listOf(startTimeInput, endTimeInput).forEach { field ->
+            field.setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) scrollView.post {
+                    scrollView.smoothScrollTo(0, view.bottom + (32 * resources.displayMetrics.density).toInt())
+                }
+            }
+        }
         setContentView(scrollView)
         updateDurationButtons()
         updateFormatButtons()
         updateCreateButtonText()
+    }
+
+    private fun previewLayoutParams(): LinearLayout.LayoutParams {
+        val density = resources.displayMetrics.density
+        return if (selectedFormat == VideoFormat.VERTICAL) {
+            LinearLayout.LayoutParams(
+                (190 * density).toInt(),
+                (338 * density).toInt()
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setMargins(0, (10 * density).toInt(), 0, (10 * density).toInt())
+            }
+        } else {
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (190 * density).toInt()
+            ).apply { setMargins(0, (10 * density).toInt(), 0, (10 * density).toInt()) }
+        }
+    }
+
+    private fun updatePreviewSize() {
+        videoPreview.layoutParams = previewLayoutParams()
     }
 
     private fun params(): LinearLayout.LayoutParams =
