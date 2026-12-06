@@ -635,20 +635,33 @@ class MainActivity : ComponentActivity() {
             val end = min(last + 1, scores.size)
             // Приводим изменение картинки к шкале 0..1, как и громкость звука.
             // Без нормализации визуальная шкала 0..255 полностью подавляла аудио 0..1.
-            val visualScore = if (scores.isEmpty() || end <= first) 0.0
-                else (scores.subList(first, end).average() / 255.0).coerceIn(0.0, 1.0)
+            val visualWindow = if (scores.isEmpty() || end <= first) emptyList()
+                else scores.subList(first, end).map { (it / 255.0).coerceIn(0.0, 1.0) }
+            val visualScore = if (visualWindow.isEmpty()) 0.0 else visualWindow.average()
+            // Пиковые изменения важнее равномерного мелкого движения на протяжении всего клипа.
+            val visualBursts = if (visualWindow.isEmpty()) 0.0 else {
+                val sorted = visualWindow.sortedDescending()
+                sorted.take(max(1, ceil(sorted.size * 0.25).toInt())).average()
+            }
             val audioStart = (start / 1000L).toInt().coerceIn(0, max(0, audioLevels.size - 1))
             val audioEnd = ((start + clipMs) / 1000L).toInt().coerceIn(audioStart, max(0, audioLevels.size - 1))
             val audioWindow = if (audioLevels.isEmpty() || audioEnd < audioStart) emptyList()
                 else audioLevels.subList(audioStart, audioEnd + 1)
             val audioScore = if (audioWindow.isEmpty()) 0.0
                 else audioWindow.average().coerceIn(0.0, 1.0)
-            // Доля активных секунд помогает отсеивать длинные паузы и почти бесшумные участки.
-            // Это оценка активности звука, а не распознавание речи: музыка и шум тоже учитываются.
+            // Разброс громкости выделяет нарастания, акценты и смены звуковой активности.
+            val audioDynamics = if (audioWindow.size < 2) 0.0 else {
+                val mean = audioWindow.average()
+                kotlin.math.sqrt(audioWindow.map { (it - mean) * (it - mean) }.average()).coerceIn(0.0, 0.5) * 2.0
+            }
+            // Доля активных секунд — вспомогательный признак, а не распознавание речи.
             val activeRatio = if (audioWindow.isEmpty()) 0.0
                 else audioWindow.count { it >= 0.10 }.toDouble() / audioWindow.size
-            val combinedScore = if (audioWindow.isEmpty()) visualScore
-                else visualScore * 0.45 + audioScore * 0.35 + activeRatio * 0.20
+            // Оцениваем всплески и динамику, а не только среднюю громкость/движение.
+            val combinedScore = if (audioWindow.isEmpty())
+                visualScore * 0.55 + visualBursts * 0.45
+            else visualScore * 0.20 + visualBursts * 0.25 +
+                audioScore * 0.15 + audioDynamics * 0.25 + activeRatio * 0.15
             candidates.add(start to combinedScore)
             start += 2000L
         }
