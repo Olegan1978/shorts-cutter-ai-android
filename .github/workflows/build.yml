@@ -1,21 +1,51 @@
-name: Build Android APK        # <- корневой ключ (без дефиса)
-on:                            # <- корневой ключ (без дефиса)
+
+name: Build Shorts Cutter APK
+
+on:
   push:
-    branches: [ main ]
+    branches:
+      - main
   workflow_dispatch:
 
-jobs:                          # <- корневой ключ (без дефиса)
-  build:                       # <- имя задачи
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
     runs-on: ubuntu-latest
-    steps:                     # <- ключ steps
-      - name: Checkout         # <- ЭТИ строки начинаются с дефиса (список)
-        uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v7
+
+      - name: Install Java 17
+        uses: actions/setup-java@v6
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Build with Gradle
-        run: ./gradlew assembleDebug
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android components
+        run: |
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Shorts-Cutter-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
