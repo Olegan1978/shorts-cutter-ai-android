@@ -15,6 +15,10 @@ import android.widget.EditText
 import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.VideoView
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +48,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var startTimeInput: EditText
     private lateinit var endTimeInput: EditText
     private lateinit var manualCutButton: Button
+    private lateinit var previewButton: Button
+    private lateinit var videoPreview: VideoView
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var previewStopTask: Runnable? = null
     private lateinit var durationButtons: List<Button>
     private var selectedVideo: Uri? = null
     private var videoDurationMs = 0L
@@ -118,6 +126,14 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEach {
             durationRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        videoPreview = VideoView(this).apply {
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        previewButton = Button(this).apply {
+            text = "▶ ПРЕДПРОСМОТР ФРАГМЕНТА"
+            isEnabled = false
+            setOnClickListener { previewManualCut() }
+        }
         val manualTitle = TextView(this).apply {
             text = "РУЧНАЯ ОБРЕЗКА (секунды)"
             textSize = 14f
@@ -175,6 +191,11 @@ class MainActivity : ComponentActivity() {
         layout.addView(videoInfo, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
+        layout.addView(videoPreview, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (210 * resources.displayMetrics.density).toInt()
+        ).apply { setMargins(0, 10, 0, 10) })
+        layout.addView(previewButton, params())
         layout.addView(manualTitle, params())
         layout.addView(manualTimeRow, params())
         layout.addView(manualCutButton, params())
@@ -218,12 +239,14 @@ class MainActivity : ComponentActivity() {
             createButton.isEnabled = videoDurationMs > 0
             smartButton.isEnabled = videoDurationMs > 0
             manualCutButton.isEnabled = videoDurationMs > 0
+            previewButton.isEnabled = videoDurationMs > 0
         } catch (e: Exception) {
             videoInfo.text = "Не удалось прочитать это видео"
             statusInfo.text = e.message ?: "Ошибка чтения видео"
             createButton.isEnabled = false
             smartButton.isEnabled = false
             manualCutButton.isEnabled = false
+            previewButton.isEnabled = false
         }
     }
 
@@ -232,6 +255,42 @@ class MainActivity : ComponentActivity() {
     private var totalClips = 0
     private var currentClip = 0
     private var currentClipMs = 0L
+
+    private fun previewManualCut() {
+        val uri = selectedVideo ?: return
+        val startSeconds = startTimeInput.text.toString().toLongOrNull()
+        val endSeconds = endTimeInput.text.toString().toLongOrNull()
+        if (startSeconds == null || endSeconds == null || startSeconds < 0 || endSeconds <= startSeconds) {
+            statusInfo.text = "Укажи корректное время для предпросмотра."
+            return
+        }
+        val startMs = startSeconds * 1000L
+        val endMs = endSeconds * 1000L
+        if (endMs > videoDurationMs) {
+            statusInfo.text = "Конец фрагмента выходит за длительность видео."
+            return
+        }
+
+        previewStopTask?.let { previewHandler.removeCallbacks(it) }
+        videoPreview.stopPlayback()
+        videoPreview.setVideoURI(uri)
+        videoPreview.setOnPreparedListener { player: MediaPlayer ->
+            player.isLooping = false
+            videoPreview.seekTo(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            videoPreview.start()
+            statusInfo.text = "▶ Предпросмотр: $startSeconds–$endSeconds сек."
+            val stopTask = Runnable {
+                if (videoPreview.isPlaying) videoPreview.pause()
+                statusInfo.text = "Предпросмотр завершён. Можно обрезать этот фрагмент."
+            }
+            previewStopTask = stopTask
+            previewHandler.postDelayed(stopTask, (endMs - startMs))
+        }
+        videoPreview.setOnErrorListener { _, _, _ ->
+            statusInfo.text = "Не удалось воспроизвести предпросмотр этого видео."
+            true
+        }
+    }
 
     private fun createManualCut() {
         val uri = selectedVideo ?: return
@@ -485,6 +544,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        previewStopTask?.let { previewHandler.removeCallbacks(it) }
+        videoPreview.stopPlayback()
         currentTransformer?.cancel()
         currentTransformer = null
         worker.shutdown()
