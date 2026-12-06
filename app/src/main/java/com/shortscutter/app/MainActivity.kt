@@ -206,7 +206,9 @@ class MainActivity : ComponentActivity() {
         statusInfo.text = "✨ Анализирую видео и ищу динамичные моменты…"
         worker.execute {
             try {
-                val starts = analyzeSmartMoments(uri)
+                val starts = analyzeSmartMoments(uri) { done, total ->
+                    runOnUiThread { statusInfo.text = "✨ Анализ видео: $done из $total кадров…" }
+                }
                 runOnUiThread {
                     smartButton.isEnabled = true
                     createButton.isEnabled = true
@@ -228,15 +230,18 @@ class MainActivity : ComponentActivity() {
     }
 
     // Локально оцениваем изменение изображения между соседними секундными кадрами.
-    private fun analyzeSmartMoments(uri: Uri): List<Long> {
+    private fun analyzeSmartMoments(uri: Uri, onProgress: (Int, Int) -> Unit): List<Long> {
         val retriever = MediaMetadataRetriever()
         val scores = ArrayList<Double>()
+        val sampleIntervalMs = max(2000L, ceil(videoDurationMs / 180.0 / 1000.0).toLong() * 1000L)
+        val totalSamples = ceil(videoDurationMs.toDouble() / sampleIntervalMs).toInt().coerceAtLeast(1)
         try {
             retriever.setDataSource(this, uri)
             var previous: Bitmap? = null
             var time = 0L
-            while (time < videoDurationMs) {
-                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+            var sampleNumber = 0
+            while (time < videoDurationMs && sampleNumber < totalSamples) {
+                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 if (frame != null) {
                     val current = Bitmap.createScaledBitmap(frame, 32, 18, true)
                     if (current !== frame) frame.recycle()
@@ -262,7 +267,9 @@ class MainActivity : ComponentActivity() {
                 } else {
                     scores.add(0.0)
                 }
-                time += 1000L
+                sampleNumber++
+                if (sampleNumber % 3 == 0 || sampleNumber == totalSamples) onProgress(sampleNumber, totalSamples)
+                time += sampleIntervalMs
             }
             previous?.recycle()
         } finally {
@@ -274,8 +281,8 @@ class MainActivity : ComponentActivity() {
         val candidates = ArrayList<Pair<Long, Double>>()
         var start = 0L
         while (start <= videoDurationMs - clipMs) {
-            val first = (start / 1000L).toInt().coerceIn(0, max(0, scores.size - 1))
-            val last = ((start + clipMs) / 1000L).toInt().coerceIn(first, max(0, scores.size - 1))
+            val first = (start / sampleIntervalMs).toInt().coerceIn(0, max(0, scores.size - 1))
+            val last = ((start + clipMs) / sampleIntervalMs).toInt().coerceIn(first, max(0, scores.size - 1))
             val end = min(last + 1, scores.size)
             val score = if (scores.isEmpty() || end <= first) 0.0 else scores.subList(first, end).average()
             candidates.add(start to score)
