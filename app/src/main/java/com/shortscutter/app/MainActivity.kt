@@ -223,28 +223,46 @@ class MainActivity : ComponentActivity() {
                 .build()
 
             val latch = CountDownLatch(1)
-            val failure = AtomicReference<ExportException?>(null)
-            val transformer = Transformer.Builder(this)
-                .addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                        latch.countDown()
-                    }
-                    override fun onError(
-                        composition: androidx.media3.transformer.Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException
-                    ) {
-                        failure.set(exportException)
-                        latch.countDown()
-                    }
-                })
-                .build()
-            transformer.start(editedItem, tempFile.absolutePath)
+            val failure = AtomicReference<Throwable?>(null)
+            val transformerRef = AtomicReference<Transformer?>(null)
+
+            // Media3 Transformer must be created and controlled on its application thread.
+            runOnUiThread {
+                try {
+                    val transformer = Transformer.Builder(this)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(
+                                composition: androidx.media3.transformer.Composition,
+                                exportResult: ExportResult
+                            ) {
+                                latch.countDown()
+                            }
+
+                            override fun onError(
+                                composition: androidx.media3.transformer.Composition,
+                                exportResult: ExportResult,
+                                exportException: ExportException
+                            ) {
+                                failure.set(exportException)
+                                latch.countDown()
+                            }
+                        })
+                        .build()
+                    transformerRef.set(transformer)
+                    transformer.start(editedItem, tempFile.absolutePath)
+                } catch (e: Throwable) {
+                    failure.set(e)
+                    latch.countDown()
+                }
+            }
+
             if (!latch.await(10, TimeUnit.MINUTES)) {
-                transformer.cancel()
+                runOnUiThread { transformerRef.get()?.cancel() }
                 throw IllegalStateException("Превышено время ожидания обработки видео")
             }
-            failure.get()?.let { throw IllegalStateException(it.message ?: "Ошибка кодирования видео", it) }
+            failure.get()?.let {
+                throw IllegalStateException(it.message ?: "Ошибка кодирования видео", it)
+            }
             if (!tempFile.exists() || tempFile.length() == 0L) {
                 throw IllegalStateException("Не удалось создать видеофайл")
             }
