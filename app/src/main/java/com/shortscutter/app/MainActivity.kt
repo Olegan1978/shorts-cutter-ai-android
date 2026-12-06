@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var videoInfo: TextView
     private lateinit var statusInfo: TextView
     private lateinit var createButton: Button
+    private lateinit var smartButton: Button
     private lateinit var durationButtons: List<Button>
     private var selectedVideo: Uri? = null
     private var videoDurationMs = 0L
@@ -112,6 +114,11 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEach {
             durationRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        smartButton = Button(this).apply {
+            text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
+            isEnabled = false
+            setOnClickListener { findSmartMoments() }
+        }
         createButton = Button(this).apply {
             text = "✂ СОЗДАТЬ SHORTS 9:16"
             isEnabled = false
@@ -129,6 +136,7 @@ class MainActivity : ComponentActivity() {
         layout.addView(videoInfo, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
+        layout.addView(smartButton, params())
         layout.addView(createButton, params())
         layout.addView(statusInfo, params())
         setContentView(layout)
@@ -166,13 +174,16 @@ class MainActivity : ComponentActivity() {
             videoInfo.text = "📹 $name\n⏱ Длительность: ${seconds / 60} мин. ${seconds % 60} сек."
             statusInfo.text = "Видео готово. Результат будет вертикальным 9:16."
             createButton.isEnabled = videoDurationMs > 0
+            smartButton.isEnabled = videoDurationMs > 0
         } catch (e: Exception) {
             videoInfo.text = "Не удалось прочитать это видео"
             statusInfo.text = e.message ?: "Ошибка чтения видео"
             createButton.isEnabled = false
+            smartButton.isEnabled = false
         }
     }
 
+    private var smartSegments: List<Long> = emptyList()
     private var currentTransformer: Transformer? = null
     private var totalClips = 0
     private var currentClip = 0
@@ -180,11 +191,114 @@ class MainActivity : ComponentActivity() {
 
     private fun createShorts() {
         val uri = selectedVideo ?: return
+        val clipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
+        val count = min(5, max(1, ceil(videoDurationMs.toDouble() / clipMs).toInt()))
+        val starts = (0 until count).map { index ->
+            if (count == 1) 0L else ((videoDurationMs - clipMs).toDouble() * index / (count - 1)).toLong()
+        }
+        startExport(uri, starts)
+    }
+
+    private fun findSmartMoments() {
+        val uri = selectedVideo ?: return
+        smartButton.isEnabled = false
         createButton.isEnabled = false
+        statusInfo.text = "✨ Анализирую видео и ищу динамичные моменты…"
+        worker.execute {
+            try {
+                val starts = analyzeSmartMoments(uri)
+                runOnUiThread {
+                    smartButton.isEnabled = true
+                    createButton.isEnabled = true
+                    if (starts.isEmpty()) {
+                        statusInfo.text = "Не удалось найти подходящие фрагменты. Попробуй обычную нарезку."
+                    } else {
+                        statusInfo.text = "✨ Найдено фрагментов: ${starts.size}. Начинаю нарезку…"
+                        startExport(uri, starts)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    smartButton.isEnabled = true
+                    createButton.isEnabled = true
+                    statusInfo.text = "Ошибка анализа: ${e.message ?: "неизвестная ошибка"}"
+                }
+            }
+        }
+    }
+
+    // Локально оцениваем изменение изображения между соседними секундными кадрами.
+    private fun analyzeSmartMoments(uri: Uri): List<Long> {
+        val retriever = MediaMetadataRetriever()
+        val scores = ArrayList<Double>()
+        try {
+            retriever.setDataSource(this, uri)
+            var previous: Bitmap? = null
+            var time = 0L
+            while (time < videoDurationMs) {
+                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (frame != null) {
+                    val current = Bitmap.createScaledBitmap(frame, 32, 18, true)
+                    if (current !== frame) frame.recycle()
+                    val old = previous
+                    if (old != null) {
+                        var difference = 0.0
+                        var samples = 0
+                        for (y in 0 until 18 step 2) {
+                            for (x in 0 until 32 step 2) {
+                                val a = old.getPixel(x, y)
+                                val b = current.getPixel(x, y)
+                                val dr = ((a shr 16) and 255) - ((b shr 16) and 255)
+                                val dg = ((a shr 8) and 255) - ((b shr 8) and 255)
+                                val db = (a and 255) - (b and 255)
+                                difference += (kotlin.math.abs(dr) + kotlin.math.abs(dg) + kotlin.math.abs(db)) / 3.0
+                                samples++
+                            }
+                        }
+                        scores.add(if (samples > 0) difference / samples else 0.0)
+                        old.recycle()
+                    }
+                    previous = current
+                } else {
+                    scores.add(0.0)
+                }
+                time += 1000L
+            }
+            previous?.recycle()
+        } finally {
+            retriever.release()
+        }
+
+        val clipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
+        if (videoDurationMs <= clipMs) return listOf(0L)
+        val candidates = ArrayList<Pair<Long, Double>>()
+        var start = 0L
+        while (start <= videoDurationMs - clipMs) {
+            val first = (start / 1000L).toInt().coerceIn(0, max(0, scores.size - 1))
+            val last = ((start + clipMs) / 1000L).toInt().coerceIn(first, max(0, scores.size - 1))
+            val end = min(last + 1, scores.size)
+            val score = if (scores.isEmpty() || end <= first) 0.0 else scores.subList(first, end).average()
+            candidates.add(start to score)
+            start += 2000L
+        }
+        val selected = ArrayList<Long>()
+        candidates.sortedByDescending { it.second }.forEach { candidate ->
+            if (selected.size < 5 && selected.all { kotlin.math.abs(it - candidate.first) >= clipMs }) {
+                selected.add(candidate.first)
+            }
+        }
+        if (selected.isEmpty()) selected.add(0L)
+        return selected.sorted()
+    }
+
+    private fun startExport(uri: Uri, starts: List<Long>) {
+        createButton.isEnabled = false
+        smartButton.isEnabled = false
         currentClip = 0
         currentClipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
-        totalClips = min(5, max(1, ceil(videoDurationMs.toDouble() / currentClipMs).toInt()))
-        statusInfo.text = "Подготовка вертикальных клипов…"
+        smartSegments = starts
+        totalClips = starts.size
+        statusInfo.text = "Подготовка ${starts.size} клипов 9:16…"
         exportNextClip(uri)
     }
 
@@ -193,12 +307,12 @@ class MainActivity : ComponentActivity() {
             statusInfo.text = "Готово! Создано клипов: $totalClips\\nФормат: 1080×1920 (9:16)\\nПапка: Фильмы/ShortsCutter"
             Toast.makeText(this, "Вертикальные Shorts сохранены: $totalClips", Toast.LENGTH_LONG).show()
             createButton.isEnabled = true
+            smartButton.isEnabled = true
             return
         }
 
         val index = currentClip
-        val startMs = if (totalClips == 1) 0L else
-            ((videoDurationMs - currentClipMs).toDouble() * index / (totalClips - 1)).toLong()
+        val startMs = smartSegments.getOrNull(index) ?: 0L
         val endMs = startMs + currentClipMs
         val tempFile = File(cacheDir, "shorts_${System.currentTimeMillis()}_${index + 1}.mp4")
 
@@ -242,6 +356,8 @@ class MainActivity : ComponentActivity() {
                                 runOnUiThread {
                                     statusInfo.text = "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}"
                                     createButton.isEnabled = true
+                        smartButton.isEnabled = true
+                                    smartButton.isEnabled = true
                                 }
                             }
                         }
