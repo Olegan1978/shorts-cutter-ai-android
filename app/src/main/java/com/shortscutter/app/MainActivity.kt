@@ -30,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.GaussianBlurWithFrameOverlaid
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
@@ -77,7 +78,7 @@ class MainActivity : ComponentActivity() {
     private var clipLengthSeconds = 30
     private enum class VideoFormat(val label: String, val width: Int, val height: Int) {
         VERTICAL("9:16", 1080, 1920),
-        SQUARE("1:1", 1080, 1080),
+        SQUARE("1:1", 1080, 1920),
         LANDSCAPE("16:9", 1920, 1080)
     }
     private var selectedFormat = VideoFormat.VERTICAL
@@ -723,13 +724,26 @@ class MainActivity : ComponentActivity() {
                         .build()
                 )
                 .build()
-            val formatEffect = Presentation.createForWidthAndHeight(
-                selectedFormat.width,
-                selectedFormat.height,
-                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            )
+            val videoEffects = if (selectedFormat == VideoFormat.SQUARE) {
+                listOf(
+                    GaussianBlurWithFrameOverlaid(
+                        36f,
+                        2f,
+                        1f,
+                        0.5625f
+                    )
+                )
+            } else {
+                listOf(
+                    Presentation.createForWidthAndHeight(
+                        selectedFormat.width,
+                        selectedFormat.height,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                    )
+                )
+            }
             val editedItem = EditedMediaItem.Builder(mediaItem)
-                .setEffects(Effects(emptyList(), listOf(formatEffect)))
+                .setEffects(Effects(emptyList(), videoEffects))
                 .build()
 
             val transformer = Transformer.Builder(this)
