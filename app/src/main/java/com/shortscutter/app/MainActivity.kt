@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
     }
     private var selectedQuality = VideoQuality.HD
     private val proAccess = ProAccess(proActive = false)
+    private lateinit var trialAccess: TrialAccess
     private lateinit var qualityButtons: List<Button>
     private lateinit var formatButtons: List<Button>
     private val worker = Executors.newSingleThreadExecutor()
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        trialAccess = TrialAccess(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -343,7 +345,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { createShorts() }
         }
         statusInfo = TextView(this).apply {
-            text = "Выбери видео и длительность клипа"
+            text = trialAccess.statusLabel() + "\nВыбери видео и длительность клипа"
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
@@ -800,13 +802,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startExport(uri: Uri, starts: List<Long>, clipDurationMs: Long = min(clipLengthSeconds * 1000L, videoDurationMs)) {
+        val remaining = trialAccess.remainingExports()
+        if (remaining <= 0) {
+            showProDialog("Бесплатный лимит — 3 готовых клипа в сутки — исчерпан. Лимит обновится завтра.")
+            statusInfo.text = trialAccess.statusLabel()
+            return
+        }
+        val allowedStarts = starts.take(remaining)
         createButton.isEnabled = false
         smartButton.isEnabled = false
+        manualCutButton.isEnabled = false
         currentClip = 0
         currentClipMs = clipDurationMs
-        smartSegments = starts
-        totalClips = starts.size
-        statusInfo.text = "Подготовка ${starts.size} клипов ${selectedFormat.label}, ${selectedQuality.label}…"
+        smartSegments = allowedStarts
+        totalClips = allowedStarts.size
+        val note = if (starts.size > allowedStarts.size) " (по дневному лимиту)" else ""
+        statusInfo.text = "Подготовка ${allowedStarts.size} клипов${note} · ${selectedFormat.label}, ${selectedQuality.label}…"
         exportNextClip(uri)
     }
 
@@ -816,6 +827,8 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Видео " + selectedFormat.label + " сохранено: " + totalClips, Toast.LENGTH_LONG).show()
             createButton.isEnabled = true
             smartButton.isEnabled = true
+            manualCutButton.isEnabled = selectedVideo != null
+            statusInfo.text = statusInfo.text + "\n" + trialAccess.statusLabel()
             return
         }
 
@@ -871,6 +884,7 @@ class MainActivity : ComponentActivity() {
                         worker.execute {
                             try {
                                 saveToMovies(tempFile, index + 1)
+                                trialAccess.recordExport()
                                 tempFile.delete()
                                 runOnUiThread {
                                     currentClip++
@@ -883,6 +897,7 @@ class MainActivity : ComponentActivity() {
                                     statusInfo.text = "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}"
                                     createButton.isEnabled = true
                                     smartButton.isEnabled = true
+                                    manualCutButton.isEnabled = selectedVideo != null
                                 }
                             }
                         }
@@ -898,6 +913,7 @@ class MainActivity : ComponentActivity() {
                         statusInfo.text = "Ошибка кодирования: ${exportException.message ?: "неизвестная ошибка"}"
                         createButton.isEnabled = true
                         smartButton.isEnabled = true
+                        manualCutButton.isEnabled = selectedVideo != null
                     }
                 })
                 .build()
@@ -910,6 +926,7 @@ class MainActivity : ComponentActivity() {
             statusInfo.text = "Ошибка запуска обработки: ${e.message ?: "неизвестная ошибка"}"
             createButton.isEnabled = true
             smartButton.isEnabled = true
+            manualCutButton.isEnabled = selectedVideo != null
         }
     }
 
