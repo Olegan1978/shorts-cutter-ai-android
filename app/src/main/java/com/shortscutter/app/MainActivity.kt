@@ -301,6 +301,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        currentTransformer?.cancel()\n        currentTransformer = null\n        worker.shutdown()
+        currentTransformer?.cancel()
+        currentTransformer = null\n        worker.shutdown()
     }
 }
