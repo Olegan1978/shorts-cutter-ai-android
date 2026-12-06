@@ -18,6 +18,7 @@ import android.widget.EditText
 import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -55,6 +56,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var manualCutButton: Button
     private lateinit var previewButton: Button
     private lateinit var videoPreview: PlayerView
+    private lateinit var timeline: SeekBar
+    private lateinit var timelineInfo: TextView
+    private val timelineTick = object : Runnable {
+        override fun run() {
+            val player = previewPlayer
+            if (player != null && player.duration > 0 && !timeline.isPressed) {
+                timeline.progress = (player.currentPosition / 1000L).toInt().coerceIn(0, timeline.max)
+                timelineInfo.text = formatTime(player.currentPosition) + " / " + formatTime(videoDurationMs)
+            }
+            previewHandler.postDelayed(this, 250)
+        }
+    }
     private var previewPlayer: ExoPlayer? = null
     private val previewHandler = Handler(Looper.getMainLooper())
     private var previewStopTask: Runnable? = null
@@ -187,6 +200,49 @@ class MainActivity : ComponentActivity() {
             isEnabled = false
             setOnClickListener { previewManualCut() }
         }
+        timelineInfo = TextView(this).apply {
+            text = "00:00 / 00:00"
+            textSize = 13f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+        }
+        timeline = SeekBar(this).apply {
+            max = 1
+            isEnabled = false
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) timelineInfo.text = formatTime(progress * 1000L) + " / " + formatTime(videoDurationMs)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    previewPlayer?.seekTo((timeline.progress * 1000L).coerceAtMost(videoDurationMs))
+                }
+            })
+        }
+        val markStartButton = Button(this).apply {
+            text = "◀ НАЧАЛО"
+            isAllCaps = false
+            setOnClickListener {
+                val seconds = ((previewPlayer?.currentPosition ?: 0L) / 1000L).toInt()
+                startTimeInput.setText(seconds.toString())
+                statusInfo.text = "Начало фрагмента: $seconds сек."
+            }
+        }
+        val markEndButton = Button(this).apply {
+            text = "КОНЕЦ ▶"
+            isAllCaps = false
+            setOnClickListener {
+                val seconds = ((previewPlayer?.currentPosition ?: 0L) / 1000L).toInt()
+                endTimeInput.setText(seconds.toString())
+                statusInfo.text = "Конец фрагмента: $seconds сек."
+            }
+        }
+        val markRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(markStartButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(markEndButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         val manualTitle = TextView(this).apply {
             text = "РУЧНАЯ ОБРЕЗКА (секунды)"
             textSize = 14f
@@ -250,6 +306,9 @@ class MainActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             (210 * resources.displayMetrics.density).toInt()
         ).apply { setMargins(0, 10, 0, 10) })
+        layout.addView(timelineInfo, params())
+        layout.addView(timeline, params())
+        layout.addView(markRow, params())
         layout.addView(previewButton, params())
         layout.addView(manualTitle, params())
         layout.addView(manualTimeRow, params())
@@ -279,6 +338,12 @@ class MainActivity : ComponentActivity() {
         updateDurationButtons()
         updateFormatButtons()
         updateCreateButtonText()
+        previewHandler.post(timelineTick)
+    }
+
+    private fun formatTime(ms: Long): String {
+        val total = (ms / 1000L).coerceAtLeast(0L)
+        return String.format(java.util.Locale.US, "%02d:%02d", total / 60L, total % 60L)
     }
 
     private fun params(): LinearLayout.LayoutParams =
@@ -325,6 +390,17 @@ class MainActivity : ComponentActivity() {
             smartButton.isEnabled = videoDurationMs > 0
             manualCutButton.isEnabled = videoDurationMs > 0
             previewButton.isEnabled = videoDurationMs > 0
+            timeline.max = (videoDurationMs / 1000L).toInt().coerceAtLeast(1)
+            timeline.progress = 0
+            timeline.isEnabled = true
+            timelineInfo.text = "00:00 / ${formatTime(videoDurationMs)}"
+            previewPlayer?.release()
+            previewPlayer = ExoPlayer.Builder(this).build().also { player ->
+                videoPreview.player = player
+                player.setMediaItem(MediaItem.fromUri(uri))
+                player.prepare()
+                player.pause()
+            }
         } catch (e: Exception) {
             videoInfo.text = "Не удалось прочитать это видео"
             statusInfo.text = e.message ?: "Ошибка чтения видео"
@@ -738,6 +814,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         previewStopTask?.let { previewHandler.removeCallbacks(it) }
+        previewHandler.removeCallbacks(timelineTick)
         videoPreview.player = null
         previewPlayer?.release()
         previewPlayer = null
