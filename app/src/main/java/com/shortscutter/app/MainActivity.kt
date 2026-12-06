@@ -9,15 +9,13 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.Gravity
-import android.view.Surface
-import android.view.TextureView
-import android.graphics.SurfaceTexture
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.VideoView
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
@@ -51,13 +49,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var endTimeInput: EditText
     private lateinit var manualCutButton: Button
     private lateinit var previewButton: Button
-    private lateinit var videoPreview: TextureView
-    private var previewPlayer: MediaPlayer? = null
-    private var previewSurface: Surface? = null
+    private lateinit var videoPreview: VideoView
     private val previewHandler = Handler(Looper.getMainLooper())
     private var previewStopTask: Runnable? = null
-    private var pendingPreviewStartMs = 0L
-    private var pendingPreviewDurationMs = 0L
     private lateinit var durationButtons: List<Button>
     private var selectedVideo: Uri? = null
     private var videoDurationMs = 0L
@@ -132,7 +126,7 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEach {
             durationRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        videoPreview = TextureView(this).apply {
+        videoPreview = VideoView(this).apply {
             setBackgroundColor(0xFF000000.toInt())
         }
         previewButton = Button(this).apply {
@@ -277,70 +271,25 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        pendingPreviewStartMs = startMs
-        pendingPreviewDurationMs = endMs - startMs
         previewStopTask?.let { previewHandler.removeCallbacks(it) }
-        releasePreviewPlayer()
-        if (videoPreview.isAvailable) {
-            preparePreview(uri)
-        } else {
-            videoPreview.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                    videoPreview.surfaceTextureListener = null
-                    preparePreview(uri)
-                }
-                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
-                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                    releasePreviewPlayer()
-                    return true
-                }
-                override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+        videoPreview.stopPlayback()
+        videoPreview.setVideoURI(uri)
+        videoPreview.setOnPreparedListener { player: MediaPlayer ->
+            player.isLooping = false
+            videoPreview.seekTo(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            videoPreview.start()
+            statusInfo.text = "▶ Предпросмотр: $startSeconds–$endSeconds сек."
+            val stopTask = Runnable {
+                if (videoPreview.isPlaying) videoPreview.pause()
+                statusInfo.text = "Предпросмотр завершён. Можно обрезать этот фрагмент."
             }
-            statusInfo.text = "Подготовка предпросмотра…"
+            previewStopTask = stopTask
+            previewHandler.postDelayed(stopTask, (endMs - startMs))
         }
-    }
-
-    private fun preparePreview(uri: Uri) {
-        try {
-            val surfaceTexture = videoPreview.surfaceTexture ?: return
-            val surface = Surface(surfaceTexture)
-            previewSurface = surface
-            val player = MediaPlayer()
-            previewPlayer = player
-            player.setSurface(surface)
-            player.setDataSource(this, uri)
-            player.setOnPreparedListener { mediaPlayer ->
-                mediaPlayer.seekTo(pendingPreviewStartMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                mediaPlayer.start()
-                statusInfo.text = "▶ Предпросмотр фрагмента"
-                val stopTask = Runnable {
-                    previewPlayer?.let {
-                        if (it.isPlaying) it.pause()
-                    }
-                    statusInfo.text = "Предпросмотр завершён. Можно обрезать этот фрагмент."
-                }
-                previewStopTask = stopTask
-                previewHandler.postDelayed(stopTask, pendingPreviewDurationMs)
-            }
-            player.setOnErrorListener { _, _, _ ->
-                statusInfo.text = "Не удалось воспроизвести предпросмотр этого видео."
-                releasePreviewPlayer()
-                true
-            }
-            player.prepareAsync()
-        } catch (e: Exception) {
-            statusInfo.text = "Ошибка предпросмотра: ${e.message ?: "неизвестная ошибка"}"
-            releasePreviewPlayer()
+        videoPreview.setOnErrorListener { _, _, _ ->
+            statusInfo.text = "Не удалось воспроизвести предпросмотр этого видео."
+            true
         }
-    }
-
-    private fun releasePreviewPlayer() {
-        try { previewPlayer?.stop() } catch (_: Exception) {}
-        try { previewPlayer?.reset() } catch (_: Exception) {}
-        try { previewPlayer?.release() } catch (_: Exception) {}
-        previewPlayer = null
-        try { previewSurface?.release() } catch (_: Exception) {}
-        previewSurface = null
     }
 
     private fun createManualCut() {
@@ -596,7 +545,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         previewStopTask?.let { previewHandler.removeCallbacks(it) }
-        releasePreviewPlayer()
+        videoPreview.stopPlayback()
         currentTransformer?.cancel()
         currentTransformer = null
         worker.shutdown()
