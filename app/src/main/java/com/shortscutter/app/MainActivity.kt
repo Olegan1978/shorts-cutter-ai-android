@@ -406,10 +406,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun outputWidth(): Int = if (selectedFormat == VideoFormat.LANDSCAPE)
-        selectedQuality.shortSide * 16 / 9 else selectedQuality.shortSide * 9 / 16 * 16 / 9
+        selectedQuality.shortSide * 16 / 9 else selectedQuality.shortSide
 
     private fun outputHeight(): Int = if (selectedFormat == VideoFormat.LANDSCAPE)
-        selectedQuality.shortSide * 9 / 16 else selectedQuality.shortSide * 16 / 9
+        selectedQuality.shortSide else selectedQuality.shortSide * 16 / 9
 
     private fun updateCreateButtonText() {
         createButton.text = "✂ СОЗДАТЬ ВИДЕО " + selectedFormat.label + " · " + selectedQuality.label
