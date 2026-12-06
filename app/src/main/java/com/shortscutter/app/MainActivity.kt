@@ -842,7 +842,6 @@ class MainActivity : ComponentActivity() {
                                 runOnUiThread {
                                     statusInfo.text = "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}"
                                     createButton.isEnabled = true
-                        smartButton.isEnabled = true
                                     smartButton.isEnabled = true
                                 }
                             }
@@ -858,6 +857,7 @@ class MainActivity : ComponentActivity() {
                         tempFile.delete()
                         statusInfo.text = "Ошибка кодирования: ${exportException.message ?: "неизвестная ошибка"}"
                         createButton.isEnabled = true
+                        smartButton.isEnabled = true
                     }
                 })
                 .build()
@@ -869,6 +869,7 @@ class MainActivity : ComponentActivity() {
             tempFile.delete()
             statusInfo.text = "Ошибка запуска обработки: ${e.message ?: "неизвестная ошибка"}"
             createButton.isEnabled = true
+            smartButton.isEnabled = true
         }
     }
 
