@@ -828,7 +828,7 @@ class MainActivity : ComponentActivity() {
             createButton.isEnabled = true
             smartButton.isEnabled = true
             manualCutButton.isEnabled = selectedVideo != null
-            statusInfo.text = statusInfo.text + "\n" + trialAccess.statusLabel()
+            statusInfo.text = "${statusInfo.text}\n${trialAccess.statusLabel()}"
             return
         }
 
