@@ -1,19 +1,21 @@
-- name: Checkout repository
-  uses: actions/checkout@v4
+name: Build Android APK        # <- корневой ключ (без дефиса)
+on:                            # <- корневой ключ (без дефиса)
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
-- name: Set up JDK 17
-  uses: actions/setup-java@v4
-  with:
-    distribution: 'temurin'
-    java-version: '17'
-
-- name: Setup Gradle
-  uses: gradle/actions/setup-gradle@v4
-  with:
-    # Если проект в подпапке, укажите её:
-    # build-root-directory: ./ваша_подпапка
-
-- name: Build with Gradle
-  run: ./gradlew assembleDebug
-  # Если проект в подпапке:
-  # working-directory: ./ваша_подпапка
+jobs:                          # <- корневой ключ (без дефиса)
+  build:                       # <- имя задачи
+    runs-on: ubuntu-latest
+    steps:                     # <- ключ steps
+      - name: Checkout         # <- ЭТИ строки начинаются с дефиса (список)
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build with Gradle
+        run: ./gradlew assembleDebug
