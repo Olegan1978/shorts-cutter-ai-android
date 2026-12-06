@@ -136,7 +136,6 @@ class MainActivity : ComponentActivity() {
                     updateFormatButtons()
                     statusInfo.text = "Выбран формат " + format.label + " (" + format.width + "×" + format.height + ")"
                     updateCreateButtonText()
-                    updatePreviewSize()
                 }
             }
         }
@@ -247,7 +246,10 @@ class MainActivity : ComponentActivity() {
         layout.addView(formatRow, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
-        layout.addView(videoPreview, previewLayoutParams())
+        layout.addView(videoPreview, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (210 * resources.displayMetrics.density).toInt()
+        ).apply { setMargins(0, 10, 0, 10) })
         layout.addView(previewButton, params())
         layout.addView(manualTitle, params())
         layout.addView(manualTimeRow, params())
@@ -277,28 +279,6 @@ class MainActivity : ComponentActivity() {
         updateDurationButtons()
         updateFormatButtons()
         updateCreateButtonText()
-    }
-
-    private fun previewLayoutParams(): LinearLayout.LayoutParams {
-        val density = resources.displayMetrics.density
-        return if (selectedFormat == VideoFormat.VERTICAL) {
-            LinearLayout.LayoutParams(
-                (190 * density).toInt(),
-                (338 * density).toInt()
-            ).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                setMargins(0, (10 * density).toInt(), 0, (10 * density).toInt())
-            }
-        } else {
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                (190 * density).toInt()
-            ).apply { setMargins(0, (10 * density).toInt(), 0, (10 * density).toInt()) }
-        }
-    }
-
-    private fun updatePreviewSize() {
-        videoPreview.layoutParams = previewLayoutParams()
     }
 
     private fun params(): LinearLayout.LayoutParams =
@@ -669,7 +649,7 @@ class MainActivity : ComponentActivity() {
             val formatEffect = Presentation.createForWidthAndHeight(
                 selectedFormat.width,
                 selectedFormat.height,
-                Presentation.LAYOUT_SCALE_TO_FIT
+                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             )
             val editedItem = EditedMediaItem.Builder(mediaItem)
                 .setEffects(Effects(emptyList(), listOf(formatEffect)))
