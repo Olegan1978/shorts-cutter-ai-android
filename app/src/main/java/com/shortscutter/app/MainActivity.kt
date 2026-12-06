@@ -400,7 +400,7 @@ class MainActivity : ComponentActivity() {
         val uri = selectedVideo ?: return
         smartButton.isEnabled = false
         createButton.isEnabled = false
-        statusInfo.text = "✨ Анализирую видео и ищу динамичные моменты…"
+        statusInfo.text = "✨ Анализирую изображение и звук…"
         worker.execute {
             try {
                 val starts = analyzeSmartMoments(uri) { done, total ->
@@ -475,14 +475,19 @@ class MainActivity : ComponentActivity() {
 
         val clipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
         if (videoDurationMs <= clipMs) return listOf(0L)
+        onProgress(totalSamples, totalSamples)
+        val audioLevels = analyzeAudioLevels(uri)
         val candidates = ArrayList<Pair<Long, Double>>()
         var start = 0L
         while (start <= videoDurationMs - clipMs) {
             val first = (start / sampleIntervalMs).toInt().coerceIn(0, max(0, scores.size - 1))
             val last = ((start + clipMs) / sampleIntervalMs).toInt().coerceIn(first, max(0, scores.size - 1))
             val end = min(last + 1, scores.size)
-            val score = if (scores.isEmpty() || end <= first) 0.0 else scores.subList(first, end).average()
-            candidates.add(start to score)
+            val visualScore = if (scores.isEmpty() || end <= first) 0.0 else scores.subList(first, end).average()
+            val audioStart = (start / 1000L).toInt().coerceIn(0, max(0, audioLevels.size - 1))
+            val audioEnd = ((start + clipMs) / 1000L).toInt().coerceIn(audioStart, max(0, audioLevels.size - 1))
+            val audioScore = if (audioLevels.isEmpty() || audioEnd < audioStart) 0.0 else audioLevels.subList(audioStart, audioEnd + 1).average()
+            candidates.add(start to (visualScore * 0.6 + audioScore * 0.4))
             start += 2000L
         }
         val selected = ArrayList<Long>()
@@ -493,6 +498,90 @@ class MainActivity : ComponentActivity() {
         }
         if (selected.isEmpty()) selected.add(0L)
         return selected.sorted()
+    }
+
+    // Локально декодируем звук и оцениваем его среднюю громкость по секундам.
+    private fun analyzeAudioLevels(uri: Uri): List<Double> {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        val sums = ArrayList<Double>()
+        val counts = ArrayList<Long>()
+        try {
+            extractor.setDataSource(this, uri, null)
+            var audioTrack = -1
+            for (i in 0 until extractor.trackCount) {
+                val trackFormat = extractor.getTrackFormat(i)
+                val trackMime = trackFormat.getString(MediaFormat.KEY_MIME) ?: continue
+                if (trackMime.startsWith("audio/")) {
+                    audioTrack = i
+                    break
+                }
+            }
+            if (audioTrack < 0) return emptyList()
+            extractor.selectTrack(audioTrack)
+            val inputFormat = extractor.getTrackFormat(audioTrack)
+            val mime = inputFormat.getString(MediaFormat.KEY_MIME) ?: return emptyList()
+            decoder = MediaCodec.createDecoderByType(mime)
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
+            val info = MediaCodec.BufferInfo()
+            var inputEnded = false
+            var outputEnded = false
+            var guard = 0
+            while (!outputEnded && guard++ < 200000) {
+                if (!inputEnded) {
+                    val inputIndex = decoder.dequeueInputBuffer(10000)
+                    if (inputIndex >= 0) {
+                        val inputBuffer = decoder.getInputBuffer(inputIndex)
+                        if (inputBuffer != null) {
+                            inputBuffer.clear()
+                            val size = extractor.readSampleData(inputBuffer, 0)
+                            if (size < 0) {
+                                decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputEnded = true
+                            } else {
+                                decoder.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+                val outputIndex = decoder.dequeueOutputBuffer(info, 10000)
+                if (outputIndex >= 0) {
+                    val outputBuffer = decoder.getOutputBuffer(outputIndex)
+                    if (outputBuffer != null && info.size > 0) {
+                        outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+                        val second = (info.presentationTimeUs / 1000000L).toInt().coerceAtLeast(0)
+                        val sampleCount = info.size / 2
+                        if (sampleCount > 0) {
+                            while (sums.size <= second) {
+                                sums.add(0.0)
+                                counts.add(0L)
+                            }
+                            var absoluteSum = 0.0
+                            for (sample in 0 until sampleCount) {
+                                absoluteSum += kotlin.math.abs(outputBuffer.getShort(info.offset + sample * 2).toInt()).toDouble()
+                            }
+                            sums[second] = sums[second] + absoluteSum
+                            counts[second] = counts[second] + sampleCount
+                        }
+                    }
+                    outputEnded = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                    decoder.releaseOutputBuffer(outputIndex, false)
+                }
+            }
+            val levels = sums.indices.map { index ->
+                if (counts[index] > 0L) sums[index] / counts[index] / 32768.0 else 0.0
+            }
+            val peak = levels.maxOrNull() ?: 0.0
+            return if (peak > 0.0) levels.map { it / peak } else levels
+        } catch (_: Exception) {
+            return emptyList()
+        } finally {
+            try { decoder?.stop() } catch (_: Exception) { }
+            try { decoder?.release() } catch (_: Exception) { }
+            extractor.release()
+        }
     }
 
     private fun startExport(uri: Uri, starts: List<Long>, clipDurationMs: Long = min(clipLengthSeconds * 1000L, videoDurationMs)) {
