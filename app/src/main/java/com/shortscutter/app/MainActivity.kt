@@ -173,36 +173,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var currentTransformer: Transformer? = null
+    private var totalClips = 0
+    private var currentClip = 0
+    private var currentClipMs = 0L
+
     private fun createShorts() {
         val uri = selectedVideo ?: return
         createButton.isEnabled = false
+        currentClip = 0
+        currentClipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
+        totalClips = min(5, max(1, ceil(videoDurationMs.toDouble() / currentClipMs).toInt()))
         statusInfo.text = "Подготовка вертикальных клипов…"
-        worker.execute {
-            try {
-                val clipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
-                val count = min(5, max(1, ceil(videoDurationMs.toDouble() / clipMs).toInt()))
-                for (i in 0 until count) {
-                    val startMs = if (count == 1) 0L else
-                        ((videoDurationMs - clipMs).toDouble() * i / (count - 1)).toLong()
-                    exportVerticalClip(uri, startMs, startMs + clipMs, i + 1)
-                    runOnUiThread { statusInfo.text = "Обработано клипов: ${i + 1} из $count" }
-                }
-                runOnUiThread {
-                    statusInfo.text = "Готово! Создано клипов: $count\nФормат: 1080×1920 (9:16)\nПапка: Фильмы/ShortsCutter"
-                    Toast.makeText(this, "Вертикальные Shorts сохранены: $count", Toast.LENGTH_LONG).show()
-                    createButton.isEnabled = true
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    statusInfo.text = "Ошибка обработки: ${e.message ?: "неизвестная ошибка"}"
-                    createButton.isEnabled = true
-                }
-            }
-        }
+        exportNextClip(uri)
     }
 
-    private fun exportVerticalClip(uri: Uri, startMs: Long, endMs: Long, number: Int) {
-        val tempFile = File(cacheDir, "shorts_${System.currentTimeMillis()}_$number.mp4")
+    private fun exportNextClip(uri: Uri) {
+        if (currentClip >= totalClips) {
+            statusInfo.text = "Готово! Создано клипов: $totalClips\\nФормат: 1080×1920 (9:16)\\nПапка: Фильмы/ShortsCutter"
+            Toast.makeText(this, "Вертикальные Shorts сохранены: $totalClips", Toast.LENGTH_LONG).show()
+            createButton.isEnabled = true
+            return
+        }
+
+        val index = currentClip
+        val startMs = if (totalClips == 1) 0L else
+            ((videoDurationMs - currentClipMs).toDouble() * index / (totalClips - 1)).toLong()
+        val endMs = startMs + currentClipMs
+        val tempFile = File(cacheDir, "shorts_${System.currentTimeMillis()}_${index + 1}.mp4")
+
         try {
             val mediaItem = MediaItem.Builder()
                 .setUri(uri)
@@ -222,53 +221,52 @@ class MainActivity : ComponentActivity() {
                 .setEffects(Effects(emptyList(), listOf(verticalEffect)))
                 .build()
 
-            val latch = CountDownLatch(1)
-            val failure = AtomicReference<Throwable?>(null)
-            val transformerRef = AtomicReference<Transformer?>(null)
-
-            // Media3 Transformer must be created and controlled on its application thread.
-            runOnUiThread {
-                try {
-                    val transformer = Transformer.Builder(this)
-                        .addListener(object : Transformer.Listener {
-                            override fun onCompleted(
-                                composition: androidx.media3.transformer.Composition,
-                                exportResult: ExportResult
-                            ) {
-                                latch.countDown()
+            val transformer = Transformer.Builder(this)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(
+                        composition: androidx.media3.transformer.Composition,
+                        exportResult: ExportResult
+                    ) {
+                        currentTransformer = null
+                        worker.execute {
+                            try {
+                                saveToMovies(tempFile, index + 1)
+                                tempFile.delete()
+                                runOnUiThread {
+                                    currentClip++
+                                    statusInfo.text = "Обработано клипов: $currentClip из $totalClips"
+                                    exportNextClip(uri)
+                                }
+                            } catch (e: Exception) {
+                                tempFile.delete()
+                                runOnUiThread {
+                                    statusInfo.text = "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}"
+                                    createButton.isEnabled = true
+                                }
                             }
+                        }
+                    }
 
-                            override fun onError(
-                                composition: androidx.media3.transformer.Composition,
-                                exportResult: ExportResult,
-                                exportException: ExportException
-                            ) {
-                                failure.set(exportException)
-                                latch.countDown()
-                            }
-                        })
-                        .build()
-                    transformerRef.set(transformer)
-                    transformer.start(editedItem, tempFile.absolutePath)
-                } catch (e: Throwable) {
-                    failure.set(e)
-                    latch.countDown()
-                }
-            }
+                    override fun onError(
+                        composition: androidx.media3.transformer.Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        currentTransformer = null
+                        tempFile.delete()
+                        statusInfo.text = "Ошибка кодирования: ${exportException.message ?: "неизвестная ошибка"}"
+                        createButton.isEnabled = true
+                    }
+                })
+                .build()
 
-            if (!latch.await(10, TimeUnit.MINUTES)) {
-                runOnUiThread { transformerRef.get()?.cancel() }
-                throw IllegalStateException("Превышено время ожидания обработки видео")
-            }
-            failure.get()?.let {
-                throw IllegalStateException(it.message ?: "Ошибка кодирования видео", it)
-            }
-            if (!tempFile.exists() || tempFile.length() == 0L) {
-                throw IllegalStateException("Не удалось создать видеофайл")
-            }
-            saveToMovies(tempFile, number)
-        } finally {
+            currentTransformer = transformer
+            transformer.start(editedItem, tempFile.absolutePath)
+        } catch (e: Exception) {
+            currentTransformer = null
             tempFile.delete()
+            statusInfo.text = "Ошибка запуска обработки: ${e.message ?: "неизвестная ошибка"}"
+            createButton.isEnabled = true
         }
     }
 
@@ -303,6 +301,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        worker.shutdown()
+        currentTransformer?.cancel()\n        currentTransformer = null\n        worker.shutdown()
     }
 }
