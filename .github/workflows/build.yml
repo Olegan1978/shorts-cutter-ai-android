@@ -33,10 +33,13 @@ jobs:
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           yes | sdkmanager --licenses
 
-      - name: Setup Gradle
+      - name: Setup Gradle 9.0.0
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '8.9'
+          gradle-version: '9.0.0'
+
+      - name: Check Gradle version
+        run: gradle --version
 
       - name: Build APK
         run: gradle assembleDebug --no-daemon
