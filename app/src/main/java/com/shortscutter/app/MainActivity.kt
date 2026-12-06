@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.graphics.Bitmap
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -40,6 +41,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusInfo: TextView
     private lateinit var createButton: Button
     private lateinit var smartButton: Button
+    private lateinit var startTimeInput: EditText
+    private lateinit var endTimeInput: EditText
+    private lateinit var manualCutButton: Button
     private lateinit var durationButtons: List<Button>
     private var selectedVideo: Uri? = null
     private var videoDurationMs = 0L
@@ -114,6 +118,41 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEach {
             durationRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        val manualTitle = TextView(this).apply {
+            text = "РУЧНАЯ ОБРЕЗКА (секунды)"
+            textSize = 14f
+            setTextColor(0xFF90CAF9.toInt())
+            gravity = Gravity.CENTER
+        }
+        startTimeInput = EditText(this).apply {
+            hint = "Начало"
+            setText("0")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFFB0BEC5.toInt())
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+        }
+        endTimeInput = EditText(this).apply {
+            hint = "Конец"
+            setText("30")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFFB0BEC5.toInt())
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+        }
+        val manualTimeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(startTimeInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(endTimeInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        manualCutButton = Button(this).apply {
+            text = "✂ ОБРЕЗАТЬ ПО МОИМ ВРЕМЕНАМ"
+            isEnabled = false
+            setOnClickListener { createManualCut() }
+        }
         smartButton = Button(this).apply {
             text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
             isEnabled = false
@@ -136,6 +175,9 @@ class MainActivity : ComponentActivity() {
         layout.addView(videoInfo, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
+        layout.addView(manualTitle, params())
+        layout.addView(manualTimeRow, params())
+        layout.addView(manualCutButton, params())
         layout.addView(smartButton, params())
         layout.addView(createButton, params())
         layout.addView(statusInfo, params())
@@ -175,11 +217,13 @@ class MainActivity : ComponentActivity() {
             statusInfo.text = "Видео готово. Результат будет вертикальным 9:16."
             createButton.isEnabled = videoDurationMs > 0
             smartButton.isEnabled = videoDurationMs > 0
+            manualCutButton.isEnabled = videoDurationMs > 0
         } catch (e: Exception) {
             videoInfo.text = "Не удалось прочитать это видео"
             statusInfo.text = e.message ?: "Ошибка чтения видео"
             createButton.isEnabled = false
             smartButton.isEnabled = false
+            manualCutButton.isEnabled = false
         }
     }
 
@@ -188,6 +232,23 @@ class MainActivity : ComponentActivity() {
     private var totalClips = 0
     private var currentClip = 0
     private var currentClipMs = 0L
+
+    private fun createManualCut() {
+        val uri = selectedVideo ?: return
+        val startSeconds = startTimeInput.text.toString().toLongOrNull()
+        val endSeconds = endTimeInput.text.toString().toLongOrNull()
+        if (startSeconds == null || endSeconds == null || startSeconds < 0 || endSeconds <= startSeconds) {
+            statusInfo.text = "Укажи корректное время: конец должен быть больше начала."
+            return
+        }
+        val startMs = startSeconds * 1000L
+        val endMs = endSeconds * 1000L
+        if (endMs > videoDurationMs) {
+            statusInfo.text = "Конец фрагмента выходит за длительность видео."
+            return
+        }
+        startExport(uri, listOf(startMs), endMs - startMs)
+    }
 
     private fun createShorts() {
         val uri = selectedVideo ?: return
@@ -298,11 +359,11 @@ class MainActivity : ComponentActivity() {
         return selected.sorted()
     }
 
-    private fun startExport(uri: Uri, starts: List<Long>) {
+    private fun startExport(uri: Uri, starts: List<Long>, clipDurationMs: Long = min(clipLengthSeconds * 1000L, videoDurationMs)) {
         createButton.isEnabled = false
         smartButton.isEnabled = false
         currentClip = 0
-        currentClipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
+        currentClipMs = clipDurationMs
         smartSegments = starts
         totalClips = starts.size
         statusInfo.text = "Подготовка ${starts.size} клипов 9:16…"
