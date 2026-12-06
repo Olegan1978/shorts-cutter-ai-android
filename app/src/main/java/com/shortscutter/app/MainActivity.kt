@@ -507,7 +507,7 @@ class MainActivity : ComponentActivity() {
         worker.execute {
             try {
                 val starts = analyzeSmartMoments(uri) { done, total ->
-                    runOnUiThread { statusInfo.text = "✨ Анализ видео: $done из $total кадров…" }
+                    runOnUiThread { statusInfo.text = "✨ Анализ видео: $done из $total проверок…" }
                 }
                 runOnUiThread {
                     smartButton.isEnabled = true
@@ -588,11 +588,17 @@ class MainActivity : ComponentActivity() {
             val first = (start / sampleIntervalMs).toInt().coerceIn(0, max(0, scores.size - 1))
             val last = ((start + clipMs) / sampleIntervalMs).toInt().coerceIn(first, max(0, scores.size - 1))
             val end = min(last + 1, scores.size)
-            val visualScore = if (scores.isEmpty() || end <= first) 0.0 else scores.subList(first, end).average()
+            // Приводим изменение картинки к шкале 0..1, как и громкость звука.
+            // Без нормализации визуальная шкала 0..255 полностью подавляла аудио 0..1.
+            val visualScore = if (scores.isEmpty() || end <= first) 0.0
+                else (scores.subList(first, end).average() / 255.0).coerceIn(0.0, 1.0)
             val audioStart = (start / 1000L).toInt().coerceIn(0, max(0, audioLevels.size - 1))
             val audioEnd = ((start + clipMs) / 1000L).toInt().coerceIn(audioStart, max(0, audioLevels.size - 1))
-            val audioScore = if (audioLevels.isEmpty() || audioEnd < audioStart) 0.0 else audioLevels.subList(audioStart, audioEnd + 1).average()
-            candidates.add(start to (visualScore * 0.6 + audioScore * 0.4))
+            val audioScore = if (audioLevels.isEmpty() || audioEnd < audioStart) 0.0
+                else audioLevels.subList(audioStart, audioEnd + 1).average().coerceIn(0.0, 1.0)
+            val combinedScore = if (audioLevels.isEmpty()) visualScore
+                else visualScore * 0.6 + audioScore * 0.4
+            candidates.add(start to combinedScore)
             start += 2000L
         }
         val selected = ArrayList<Long>()
