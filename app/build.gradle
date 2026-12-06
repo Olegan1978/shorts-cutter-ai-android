@@ -10,11 +10,14 @@ android {
         applicationId 'com.shortscutter.app'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
     }
 }
 
 dependencies {
     implementation 'androidx.activity:activity-ktx:1.9.3'
+    implementation 'androidx.media3:media3-transformer:1.8.0'
+    implementation 'androidx.media3:media3-effect:1.8.0'
+    implementation 'androidx.media3:media3-common:1.8.0'
 }
