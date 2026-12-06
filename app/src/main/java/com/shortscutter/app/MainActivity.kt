@@ -82,6 +82,12 @@ class MainActivity : ComponentActivity() {
         LANDSCAPE("16:9", 1920, 1080)
     }
     private var selectedFormat = VideoFormat.VERTICAL
+    private enum class VideoQuality(val label: String, val shortSide: Int) {
+        HD("720p", 720),
+        FULL_HD("1080p", 1080)
+    }
+    private var selectedQuality = VideoQuality.FULL_HD
+    private lateinit var qualityButtons: List<Button>
     private lateinit var formatButtons: List<Button>
     private val worker = Executors.newSingleThreadExecutor()
 
@@ -173,6 +179,30 @@ class MainActivity : ComponentActivity() {
         }
         formatRow.addView(formatTopRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         formatRow.addView(formatBottomRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val qualityTitle = TextView(this).apply {
+            text = "КАЧЕСТВО ВИДЕО"
+            textSize = 14f
+            setTextColor(0xFF90CAF9.toInt())
+            gravity = Gravity.CENTER
+        }
+        qualityButtons = VideoQuality.values().map { quality ->
+            Button(this).apply {
+                text = quality.label
+                isAllCaps = false
+                setOnClickListener {
+                    selectedQuality = quality
+                    updateQualityButtons()
+                    statusInfo.text = "Выбрано качество ${quality.label}"
+                }
+            }
+        }
+        val qualityRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        qualityButtons.forEach { button ->
+            qualityRow.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         durationButtons = listOf(15, 30, 45, 60).map { seconds ->
             Button(this).apply {
                 text = "${seconds} сек."
@@ -302,6 +332,8 @@ class MainActivity : ComponentActivity() {
         layout.addView(videoInfo, params())
         layout.addView(formatTitle, params())
         layout.addView(formatRow, params())
+        layout.addView(qualityTitle, params())
+        layout.addView(qualityRow, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
         layout.addView(videoPreview, LinearLayout.LayoutParams(
@@ -339,6 +371,7 @@ class MainActivity : ComponentActivity() {
         setContentView(scrollView)
         updateDurationButtons()
         updateFormatButtons()
+        updateQualityButtons()
         updateCreateButtonText()
         previewHandler.post(timelineTick)
     }
@@ -366,8 +399,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun updateQualityButtons() {
+        qualityButtons.forEach { button ->
+            button.alpha = if (button.text == selectedQuality.label) 1f else 0.6f
+        }
+    }
+
+    private fun outputWidth(): Int = if (selectedFormat == VideoFormat.LANDSCAPE)
+        selectedQuality.shortSide * 16 / 9 else selectedQuality.shortSide * 9 / 16 * 16 / 9
+
+    private fun outputHeight(): Int = if (selectedFormat == VideoFormat.LANDSCAPE)
+        selectedQuality.shortSide * 9 / 16 else selectedQuality.shortSide * 16 / 9
+
     private fun updateCreateButtonText() {
-        createButton.text = "✂ СОЗДАТЬ ВИДЕО " + selectedFormat.label
+        createButton.text = "✂ СОЗДАТЬ ВИДЕО " + selectedFormat.label + " · " + selectedQuality.label
     }
 
     private fun showVideoInfo(uri: Uri) {
@@ -702,7 +747,7 @@ class MainActivity : ComponentActivity() {
         currentClipMs = clipDurationMs
         smartSegments = starts
         totalClips = starts.size
-        statusInfo.text = "Подготовка ${starts.size} клипов ${selectedFormat.label}…"
+        statusInfo.text = "Подготовка ${starts.size} клипов ${selectedFormat.label}, ${selectedQuality.label}…"
         exportNextClip(uri)
     }
 
@@ -737,13 +782,18 @@ class MainActivity : ComponentActivity() {
                         2f,
                         1f,
                         0.5625f
+                    ),
+                    Presentation.createForWidthAndHeight(
+                        outputWidth(),
+                        outputHeight(),
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                     )
                 )
             } else {
                 listOf(
                     Presentation.createForWidthAndHeight(
-                        selectedFormat.width,
-                        selectedFormat.height,
+                        outputWidth(),
+                        outputHeight(),
                         Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                     )
                 )
