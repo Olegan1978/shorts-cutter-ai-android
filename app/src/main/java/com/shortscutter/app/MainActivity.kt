@@ -86,7 +86,8 @@ class MainActivity : ComponentActivity() {
         HD("720p", 720),
         FULL_HD("1080p", 1080)
     }
-    private var selectedQuality = VideoQuality.FULL_HD
+    private var selectedQuality = VideoQuality.HD
+    private val proAccess = ProAccess(proActive = false)
     private lateinit var qualityButtons: List<Button>
     private lateinit var formatButtons: List<Button>
     private val worker = Executors.newSingleThreadExecutor()
@@ -153,6 +154,15 @@ class MainActivity : ComponentActivity() {
                 text = format.label
                 isAllCaps = false
                 setOnClickListener {
+                    val feature = when (format) {
+                        VideoFormat.VERTICAL -> ProAccess.Feature.FORMAT_9_16
+                        VideoFormat.SQUARE -> ProAccess.Feature.FORMAT_1_1
+                        VideoFormat.LANDSCAPE -> ProAccess.Feature.FORMAT_16_9
+                    }
+                    if (!proAccess.isAllowed(feature)) {
+                        showProDialog("Формат " + format.label + " доступен в PRO")
+                        return@setOnClickListener
+                    }
                     selectedFormat = format
                     updateFormatButtons()
                     statusInfo.text = "Выбран формат " + format.label + " (" + format.width + "×" + format.height + ")"
@@ -190,9 +200,15 @@ class MainActivity : ComponentActivity() {
                 text = quality.label
                 isAllCaps = false
                 setOnClickListener {
+                    if (quality == VideoQuality.FULL_HD &&
+                        !proAccess.isAllowed(ProAccess.Feature.EXPORT_1080P)) {
+                        showProDialog("Качество 1080p доступно в PRO")
+                        return@setOnClickListener
+                    }
                     selectedQuality = quality
                     updateQualityButtons()
                     statusInfo.text = "Выбрано качество ${quality.label}"
+                    updateCreateButtonText()
                 }
             }
         }
@@ -313,7 +329,13 @@ class MainActivity : ComponentActivity() {
         smartButton = Button(this).apply {
             text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
             isEnabled = false
-            setOnClickListener { findSmartMoments() }
+            setOnClickListener {
+                if (!proAccess.isAllowed(ProAccess.Feature.SMART_MOMENTS)) {
+                    showProDialog("Поиск лучших моментов доступен в PRO")
+                } else {
+                    findSmartMoments()
+                }
+            }
         }
         createButton = Button(this).apply {
             text = "✂ СОЗДАТЬ ВИДЕО " + selectedFormat.label
@@ -395,14 +417,32 @@ class MainActivity : ComponentActivity() {
 
     private fun updateFormatButtons() {
         formatButtons.forEach { button ->
-            button.alpha = if (button.text == selectedFormat.label) 1f else 0.6f
+            val allowed = when (button.text) {
+                VideoFormat.VERTICAL.label -> proAccess.isAllowed(ProAccess.Feature.FORMAT_9_16)
+                VideoFormat.SQUARE.label -> proAccess.isAllowed(ProAccess.Feature.FORMAT_1_1)
+                VideoFormat.LANDSCAPE.label -> proAccess.isAllowed(ProAccess.Feature.FORMAT_16_9)
+                else -> false
+            }
+            button.text = button.text.toString().removeSuffix(" 🔒") + if (allowed) "" else " 🔒"
+            button.alpha = if (button.text.startsWith(selectedFormat.label)) 1f else 0.6f
         }
     }
 
     private fun updateQualityButtons() {
         qualityButtons.forEach { button ->
-            button.alpha = if (button.text == selectedQuality.label) 1f else 0.6f
+            val allowed = button.text.toString().startsWith("720") ||
+                proAccess.isAllowed(ProAccess.Feature.EXPORT_1080P)
+            button.text = button.text.toString().removeSuffix(" 🔒") + if (allowed) "" else " 🔒"
+            button.alpha = if (button.text.startsWith(selectedQuality.label)) 1f else 0.6f
         }
+    }
+
+    private fun showProDialog(feature: String) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Shorts Cutter AI PRO")
+            .setMessage("$feature.\\n\\nPRO: 299 ₽/месяц или 1 490 ₽ навсегда.\\nПокупка и активация появятся после подключения защищённой оплаты.")
+            .setPositiveButton("Понятно", null)
+            .show()
     }
 
     private fun outputWidth(): Int = if (selectedFormat == VideoFormat.LANDSCAPE)
