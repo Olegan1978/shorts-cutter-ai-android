@@ -438,7 +438,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showProDialog(feature: String) {
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        android.app.AlertDialog.Builder(this)
             .setTitle("Shorts Cutter AI PRO")
             .setMessage("$feature.\\n\\nPRO: 299 ₽/месяц или 1 490 ₽ навсегда.\\nПокупка и активация появятся после подключения защищённой оплаты.")
             .setPositiveButton("Понятно", null)
