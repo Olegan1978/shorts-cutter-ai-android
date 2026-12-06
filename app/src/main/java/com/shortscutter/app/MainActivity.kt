@@ -59,9 +59,7 @@ class MainActivity : ComponentActivity() {
     private var clipLengthSeconds = 30
     private enum class VideoFormat(val label: String, val width: Int, val height: Int) {
         VERTICAL("9:16", 1080, 1920),
-        LANDSCAPE("16:9", 1920, 1080),
-        SQUARE("1:1", 1080, 1080),
-        PORTRAIT("4:5", 1080, 1350)
+        LANDSCAPE("16:9", 1920, 1080)
     }
     private var selectedFormat = VideoFormat.VERTICAL
     private lateinit var formatButtons: List<Button>
