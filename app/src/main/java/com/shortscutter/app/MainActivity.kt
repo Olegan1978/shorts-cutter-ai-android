@@ -710,18 +710,25 @@ class MainActivity : ComponentActivity() {
         val ranked = candidates.sortedByDescending { it.second }
         val selected = ArrayList<Long>()
 
-        // Сначала распределяем ролики по времени, чтобы не брать все лучшие оценки
-        // из одного короткого участка исходного видео.
+        // Не даём заставке, титрам и финальным кадрам автоматически выигрывать
+        // только потому, что на границах фильма часто бывают резкие смены сцен.
+        // Края остаются резервом, если в середине недостаточно подходящих фрагментов.
+        val edgeMargin = min(videoDurationMs / 10L, max(clipMs / 2L, 5000L))
+        val innerStart = edgeMargin
+        val innerEnd = (videoDurationMs - clipMs - edgeMargin).coerceAtLeast(innerStart)
+        val interiorRanked = ranked.filter { it.first >= innerStart && it.first <= innerEnd }
+
+        // Сначала ищем сильные моменты в основной части фильма.
         val preferredGap = max(clipMs, videoDurationMs / (targetCount * 2L))
-        for (candidate in ranked) {
+        for (candidate in interiorRanked) {
             if (selected.size >= targetCount) break
             if (selected.all { kotlin.math.abs(it - candidate.first) >= preferredGap }) {
                 selected.add(candidate.first)
             }
         }
 
-        // Если равномерное распределение не набрало нужное число клипов,
-        // заполняем оставшиеся места лучшими неперекрывающимися кандидатами.
+        // Если середина не дала достаточно вариантов, добираем по всему фильму,
+        // но не допускаем перекрывающихся клипов.
         if (selected.size < targetCount) {
             for (candidate in ranked) {
                 if (selected.size >= targetCount) break
