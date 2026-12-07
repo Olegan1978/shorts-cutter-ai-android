@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - experiment/smart-moments-v1
 
 permissions:
   contents: read
