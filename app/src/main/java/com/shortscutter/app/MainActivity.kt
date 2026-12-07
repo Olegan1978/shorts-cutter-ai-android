@@ -616,7 +616,7 @@ class MainActivity : ComponentActivity() {
     private fun analyzeSmartMoments(uri: Uri, onProgress: (Int, Int) -> Unit): List<Long> {
         val retriever = MediaMetadataRetriever()
         val scores = ArrayList<Double>()
-        val sampleIntervalMs = max(2000L, ceil(videoDurationMs / 180.0 / 1000.0).toLong() * 1000L)
+        val sampleIntervalMs = max(500L, ceil(videoDurationMs / 360.0 / 500.0).toLong() * 500L)
         val totalSamples = ceil(videoDurationMs.toDouble() / sampleIntervalMs).toInt().coerceAtLeast(1)
         try {
             retriever.setDataSource(this, uri)
@@ -624,9 +624,9 @@ class MainActivity : ComponentActivity() {
             var time = 0L
             var sampleNumber = 0
             while (time < videoDurationMs && sampleNumber < totalSamples) {
-                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
                 if (frame != null) {
-                    val current = Bitmap.createScaledBitmap(frame, 32, 18, true)
+                    val current = Bitmap.createScaledBitmap(frame, 48, 27, true)
                     if (current !== frame) frame.recycle()
                     val old = previous
                     if (old != null) {
@@ -662,7 +662,7 @@ class MainActivity : ComponentActivity() {
         val clipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
         if (videoDurationMs <= clipMs) return listOf(0L)
         onProgress(totalSamples, totalSamples)
-        val audioLevels = analyzeAudioLevels(uri)
+        // Музыка и громкость не участвуют в выборе: оцениваем только визуальную динамику.
         val candidates = ArrayList<Pair<Long, Double>>()
         var start = 0L
         while (start <= videoDurationMs - clipMs) {
@@ -679,25 +679,9 @@ class MainActivity : ComponentActivity() {
                 val sorted = visualWindow.sortedDescending()
                 sorted.take(max(1, ceil(sorted.size * 0.25).toInt())).average()
             }
-            val audioStart = (start / 1000L).toInt().coerceIn(0, max(0, audioLevels.size - 1))
-            val audioEnd = ((start + clipMs) / 1000L).toInt().coerceIn(audioStart, max(0, audioLevels.size - 1))
-            val audioWindow = if (audioLevels.isEmpty() || audioEnd < audioStart) emptyList()
-                else audioLevels.subList(audioStart, audioEnd + 1)
-            val audioScore = if (audioWindow.isEmpty()) 0.0
-                else audioWindow.average().coerceIn(0.0, 1.0)
-            // Разброс громкости выделяет нарастания, акценты и смены звуковой активности.
-            val audioDynamics = if (audioWindow.size < 2) 0.0 else {
-                val mean = audioWindow.average()
-                kotlin.math.sqrt(audioWindow.map { (it - mean) * (it - mean) }.average()).coerceIn(0.0, 0.5) * 2.0
-            }
-            // Доля активных секунд — вспомогательный признак, а не распознавание речи.
-            val activeRatio = if (audioWindow.isEmpty()) 0.0
-                else audioWindow.count { it >= 0.10 }.toDouble() / audioWindow.size
-            // Оцениваем всплески и динамику, а не только среднюю громкость/движение.
-            val combinedScore = if (audioWindow.isEmpty())
-                visualScore * 0.55 + visualBursts * 0.45
-            else visualScore * 0.20 + visualBursts * 0.25 +
-                audioScore * 0.15 + audioDynamics * 0.25 + activeRatio * 0.15
+            // Приоритет — визуальные события: резкие эффекты, вспышки, взрывы,
+            // активное движение и частая смена изображения. Фоновая музыка игнорируется.
+            val combinedScore = visualScore * 0.30 + visualBursts * 0.70
             candidates.add(start to combinedScore)
             start += 2000L
         }
