@@ -73,9 +73,11 @@ class MainActivity : ComponentActivity() {
     private val previewHandler = Handler(Looper.getMainLooper())
     private var previewStopTask: Runnable? = null
     private lateinit var durationButtons: List<Button>
+    private lateinit var clipCountButtons: List<Button>
     private var selectedVideo: Uri? = null
     private var videoDurationMs = 0L
     private var clipLengthSeconds = 30
+    private var selectedClipCount = 3
     private enum class VideoFormat(val label: String, val width: Int, val height: Int) {
         VERTICAL("9:16", 1080, 1920),
         SQUARE("1:1", 1080, 1920),
@@ -221,6 +223,31 @@ class MainActivity : ComponentActivity() {
         durationButtons.forEach {
             durationRow.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+
+        val clipCountTitle = TextView(this).apply {
+            text = "КОЛИЧЕСТВО ВИДЕО"
+            textSize = 14f
+            setTextColor(0xFF90CAF9.toInt())
+            gravity = Gravity.CENTER
+        }
+        clipCountButtons = (1..5).map { count ->
+            Button(this).apply {
+                text = count.toString()
+                isAllCaps = false
+                setOnClickListener {
+                    selectedClipCount = count
+                    updateClipCountButtons()
+                    statusInfo.text = "Выбрано видео для нарезки: $count"
+                }
+            }
+        }
+        val clipCountRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        clipCountButtons.forEach { button ->
+            clipCountRow.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         videoPreview = PlayerView(this).apply {
             setBackgroundColor(0xFF000000.toInt())
             useController = true
@@ -336,6 +363,8 @@ class MainActivity : ComponentActivity() {
         layout.addView(qualityRow, params())
         layout.addView(lengthTitle, params())
         layout.addView(durationRow, params())
+        layout.addView(clipCountTitle, params())
+        layout.addView(clipCountRow, params())
         layout.addView(videoPreview, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             (210 * resources.displayMetrics.density).toInt()
@@ -370,6 +399,7 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(scrollView)
         updateDurationButtons()
+        updateClipCountButtons()
         updateFormatButtons()
         updateQualityButtons()
         updateCreateButtonText()
@@ -390,6 +420,12 @@ class MainActivity : ComponentActivity() {
     private fun updateDurationButtons() {
         durationButtons.forEachIndexed { index, button ->
             button.alpha = if ((index + 1) * 15 == clipLengthSeconds) 1f else 0.65f
+        }
+    }
+
+    private fun updateClipCountButtons() {
+        clipCountButtons.forEachIndexed { index, button ->
+            button.alpha = if (index + 1 == selectedClipCount) 1f else 0.6f
         }
     }
 
@@ -536,7 +572,7 @@ class MainActivity : ComponentActivity() {
     private fun createShorts() {
         val uri = selectedVideo ?: return
         val clipMs = min(clipLengthSeconds * 1000L, videoDurationMs)
-        val count = min(5, max(1, ceil(videoDurationMs.toDouble() / clipMs).toInt()))
+        val count = if (videoDurationMs <= clipMs) 1 else selectedClipCount
         val starts = (0 until count).map { index ->
             if (count == 1) 0L else ((videoDurationMs - clipMs).toDouble() * index / (count - 1)).toLong()
         }
