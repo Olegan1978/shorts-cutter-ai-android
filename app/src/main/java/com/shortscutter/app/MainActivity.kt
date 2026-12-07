@@ -701,12 +701,36 @@ class MainActivity : ComponentActivity() {
             candidates.add(start to combinedScore)
             start += 2000L
         }
+        // Число клипов ограничено выбором пользователя и тем, сколько неперекрывающихся
+        // фрагментов физически помещается в исходное видео.
+        val requestedCount = selectedClipCount.coerceIn(1, 5)
+        val maxNonOverlapping = (((videoDurationMs - clipMs).coerceAtLeast(0L)) / clipMs).toInt() + 1
+        val targetCount = min(requestedCount, maxNonOverlapping.coerceAtLeast(1))
+
+        val ranked = candidates.sortedByDescending { it.second }
         val selected = ArrayList<Long>()
-        candidates.sortedByDescending { it.second }.forEach { candidate ->
-            if (selected.size < 5 && selected.all { kotlin.math.abs(it - candidate.first) >= clipMs }) {
+
+        // Сначала распределяем ролики по времени, чтобы не брать все лучшие оценки
+        // из одного короткого участка исходного видео.
+        val preferredGap = max(clipMs, videoDurationMs / (targetCount * 2L))
+        for (candidate in ranked) {
+            if (selected.size >= targetCount) break
+            if (selected.all { kotlin.math.abs(it - candidate.first) >= preferredGap }) {
                 selected.add(candidate.first)
             }
         }
+
+        // Если равномерное распределение не набрало нужное число клипов,
+        // заполняем оставшиеся места лучшими неперекрывающимися кандидатами.
+        if (selected.size < targetCount) {
+            for (candidate in ranked) {
+                if (selected.size >= targetCount) break
+                if (selected.all { kotlin.math.abs(it - candidate.first) >= clipMs }) {
+                    selected.add(candidate.first)
+                }
+            }
+        }
+
         if (selected.isEmpty()) selected.add(0L)
         return selected.sorted()
     }
