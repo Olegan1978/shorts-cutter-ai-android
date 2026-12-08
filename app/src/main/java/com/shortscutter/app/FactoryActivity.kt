@@ -14,7 +14,7 @@ import androidx.work.WorkManager
  * This first renderer creates animated text/shape scenes locally; photoreal AI
  * character generation is a separate future model integration, not implied here.
  */
-class FactoryActivity : Activity() {
+class FactoryActivity : androidx.activity.ComponentActivity() {
     private val bg = Color.rgb(13, 18, 31)
     private val panel = Color.rgb(25, 34, 52)
     private val accent = Color.rgb(91, 156, 255)
