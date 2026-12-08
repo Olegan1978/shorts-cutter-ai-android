@@ -47,7 +47,7 @@ class FactoryActivity : Activity() {
         genre = spinner(listOf("Автовыбор темы", "Кино и экшен", "Фантастика", "Мультфильмы", "Юмор", "Истории из жизни", "Факты и открытия", "Путешествия", "Природа и животные", "Еда", "Музыка", "Обучение", "Мотивация", "Ужасы и мистика", "Игры", "Спорт", "Реклама и бизнес"))
         root.addView(genre, params())
         root.addView(section("3. ДЛИТЕЛЬНОСТЬ"))
-        duration = spinner(listOf("15 секунд", "30 секунд", "45 секунд", "60 секунд"))
+        duration = spinner(listOf("5 секунд", "8 секунд", "10 секунд", "12 секунд"))
         root.addView(duration, params())
         root.addView(section("4. ВИЗУАЛЬНЫЙ СТИЛЬ"))
         style = spinner(listOf("Кинематографичный реализм", "3D-анимация", "Мультфильм", "Документальный", "Фотореализм", "Аниме", "Рекламный ролик", "Фэнтези", "Неоновый / футуристический"))
@@ -71,7 +71,7 @@ class FactoryActivity : Activity() {
         }
         root.addView(copy, params())
         val generate = button("ПОДКЛЮЧИТЬ ГЕНЕРАТОР ВИДЕО")
-        generate.setOnClickListener { status.text = "Следующий этап: подключение выбранного сервиса генерации видео. Нужен API выбранного провайдера." }
+        generate.setOnClickListener {\n            if (preparedPrompt.isBlank()) preparePrompt()\n            if (preparedPrompt.isNotBlank()) startActivity(android.content.Intent(this, VideoGeneratorActivity::class.java).putExtra("video_prompt", preparedPrompt))\n        }
         root.addView(generate, params())
         status = label("Готов к созданию нового Shorts.", 14f, Color.rgb(174, 205, 255))
         root.addView(status, params())
@@ -101,7 +101,7 @@ class FactoryActivity : Activity() {
             No watermark, no logos, no random text, no subtitles unless requested.
             Output: vertical 9:16, $seconds, high visual quality.
         """.trimIndent()
-        status.text = "Промпт подготовлен. Нажми «Копировать PROMPT» или подключим видеогенератор."
+        status.text = "Промпт подготовлен. Нажми «Копировать PROMPT» или нажми «Подключить генератор видео»."
     }
 
     private fun section(value: String) = label(value, 13f, Color.rgb(133, 184, 255), true)
