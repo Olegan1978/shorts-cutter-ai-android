@@ -71,7 +71,12 @@ class FactoryActivity : Activity() {
         }
         root.addView(copy, params())
         val generate = button("ПОДКЛЮЧИТЬ ГЕНЕРАТОР ВИДЕО")
-        generate.setOnClickListener {\n            if (preparedPrompt.isBlank()) preparePrompt()\n            if (preparedPrompt.isNotBlank()) startActivity(android.content.Intent(this, VideoGeneratorActivity::class.java).putExtra("video_prompt", preparedPrompt))\n        }
+        generate.setOnClickListener {
+            if (preparedPrompt.isBlank()) preparePrompt()
+            if (preparedPrompt.isNotBlank()) startActivity(android.content.Intent(this, VideoGeneratorActivity::class.java)
+                .putExtra("video_prompt", preparedPrompt)
+                .putExtra("video_duration", duration.selectedItem.toString().substringBefore(" ").toInt()))
+        }
         root.addView(generate, params())
         status = label("Готов к созданию нового Shorts.", 14f, Color.rgb(174, 205, 255))
         root.addView(status, params())
