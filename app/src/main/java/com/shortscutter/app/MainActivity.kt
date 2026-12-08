@@ -605,11 +605,11 @@ class MainActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     val labels = result.highlights.mapIndexed { index, item ->
-                        "\${index + 1}. \${formatTime(item.startMs)}–\${formatTime(item.endMs)} · \${item.score}/100\n\${item.reasons.joinToString(" · ")}"
+                        "${index + 1}. ${formatTime(item.startMs)}–${formatTime(item.endMs)} · ${item.score}/100\n${item.reasons.joinToString(" · ")}"
                     }.toTypedArray()
                     val checked = BooleanArray(labels.size) { true }
                     android.app.AlertDialog.Builder(this)
-                        .setTitle("Найденные моменты · \${labels.size}")
+                        .setTitle("Найденные моменты · ${labels.size}")
                         .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                             checked[which] = isChecked
                         }
@@ -619,19 +619,19 @@ class MainActivity : ComponentActivity() {
                             if (chosen.isEmpty()) {
                                 statusInfo.text = "Не выбраны фрагменты для монтажа."
                             } else {
-                                statusInfo.text = "Подготовка \${chosen.size} выбранных фрагментов…"
+                                statusInfo.text = "Подготовка ${chosen.size} выбранных фрагментов…"
                                 startExport(uri, chosen.map { it.startMs }, chosen.first().endMs - chosen.first().startMs)
                             }
                         }
                         .show()
-                    statusInfo.text = "Готово: найдено \${result.highlights.size} кандидатов. Выбери лучшие."
+                    statusInfo.text = "Готово: найдено ${result.highlights.size} кандидатов. Выбери лучшие."
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     smartButton.isEnabled = true
                     smartButton.text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
                     createButton.isEnabled = true
-                    statusInfo.text = "Ошибка анализа: \${e.message ?: "неизвестная ошибка"}"
+                    statusInfo.text = "Ошибка анализа: ${e.message ?: "неизвестная ошибка"}"
                 }
             }
         }
