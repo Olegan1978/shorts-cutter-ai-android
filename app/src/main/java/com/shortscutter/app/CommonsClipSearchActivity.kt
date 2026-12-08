@@ -141,7 +141,7 @@ class CommonsClipSearchActivity : Activity() {
                 if (intent.getBooleanExtra("auto_download", false)) foundClips.indices.take(3).forEach { selected.add(it) }
                 renderResults()
                 progressText.text = "Готово к загрузке. Выбери ролики ниже."
-                status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Отмечено: " + minOf(clips.size, requestedCount()) + "."
+                status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Отмечено: " + selected.size + "."
                 if (clipError != null) status.append(" Один из каталогов временно недоступен.")
                 searchButton.isEnabled = true
                 if (intent.getBooleanExtra("auto_download", false)) {
