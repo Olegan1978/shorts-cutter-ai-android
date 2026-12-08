@@ -1,24 +1,32 @@
 package com.shortscutter.app
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import android.content.ContentValues
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.*
+import java.io.File
+import java.util.concurrent.Executors
 
+/**
+ * Native on-device motion-video studio. No browser handoff and no paid API.
+ * This first renderer creates animated text/shape scenes locally; photoreal AI
+ * character generation is a separate future model integration, not implied here.
+ */
 class FactoryActivity : Activity() {
     private val bg = Color.rgb(13, 18, 31)
     private val panel = Color.rgb(25, 34, 52)
     private val accent = Color.rgb(91, 156, 255)
-    private lateinit var prompt: EditText
-    private lateinit var genre: Spinner
+    private val executor = Executors.newSingleThreadExecutor()
+    private lateinit var idea: EditText
     private lateinit var duration: Spinner
     private lateinit var style: Spinner
     private lateinit var status: TextView
-    private var preparedPrompt = ""
+    private lateinit var generate: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,107 +36,92 @@ class FactoryActivity : Activity() {
             setBackgroundColor(bg)
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-        root.addView(label("🎬  AI SHORTS FACTORY", 25f, Color.WHITE, true))
-        root.addView(label("Создание коротких видео по тексту", 14f, Color.LTGRAY))
-        val radarButton = button("📡 ОТКРЫТЬ TREND RADAR")
-        radarButton.setOnClickListener { startActivity(android.content.Intent(this, TrendRadarActivity::class.java)) }
-        root.addView(radarButton, params())
-        root.addView(space(18))
-        root.addView(section("1. ОПИШИ СВОЮ ИДЕЮ"))
-        prompt = EditText(this).apply {
-            hint = "Например: реалистичный ролик о космическом путешествии..."
+        root.addView(label("🎬  AI VIDEO STUDIO", 25f, Color.WHITE, true))
+        root.addView(label("Собственный движок • обработка прямо на телефоне", 14f, Color.LTGRAY))
+        root.addView(space(12))
+        val radar = button("📡 ТРЕНДЫ И ИДЕИ")
+        radar.setOnClickListener { startActivity(android.content.Intent(this, TrendRadarActivity::class.java)) }
+        root.addView(radar, params())
+        root.addView(section("1. ИДЕЯ ВИДЕО"))
+        idea = EditText(this).apply {
+            hint = "Опиши сюжет, например: герой идёт сквозь неоновый город..."
             setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); textSize = 16f
             gravity = android.view.Gravity.TOP; minLines = 5; maxLines = 8
             setPadding(dp(14), dp(12), dp(14), dp(12)); setBackgroundColor(panel)
         }
-        root.addView(prompt, params())
-        intent.getStringExtra("trend_idea")?.let { prompt.setText(it) }
-        root.addView(section("2. ТЕМАТИКА"))
-        genre = spinner(listOf("Автовыбор темы", "Кино и экшен", "Фантастика", "Мультфильмы", "Юмор", "Истории из жизни", "Факты и открытия", "Путешествия", "Природа и животные", "Еда", "Музыка", "Обучение", "Мотивация", "Ужасы и мистика", "Игры", "Спорт", "Реклама и бизнес"))
-        root.addView(genre, params())
-        root.addView(section("3. ДЛИТЕЛЬНОСТЬ"))
+        root.addView(idea, params())
+        intent.getStringExtra("trend_idea")?.let { idea.setText(it) }
+        root.addView(section("2. ДЛИТЕЛЬНОСТЬ"))
         duration = spinner(listOf("5 секунд", "8 секунд", "10 секунд", "12 секунд"))
         root.addView(duration, params())
-        root.addView(section("4. ВИЗУАЛЬНЫЙ СТИЛЬ"))
-        style = spinner(listOf("Кинематографичный реализм", "3D-анимация", "Мультфильм", "Документальный", "Фотореализм", "Аниме", "Рекламный ролик", "Фэнтези", "Неоновый / футуристический"))
+        root.addView(section("3. СТИЛЬ ДВИЖЕНИЯ"))
+        style = spinner(listOf("Кинематографичный", "Неон", "Минимализм", "Энергичный"))
         root.addView(style, params())
-        val formatCard = TextView(this).apply {
-            text = "ФОРМАТ  9:16  •  ВЕРТИКАЛЬНЫЙ SHORTS\nКачество: выбор в настройках генератора"
+        val spec = TextView(this).apply {
+            text = "ФОРМАТ: 9:16 • 720p • 24 FPS\nРендер выполняется локально. Интернет и API-ключ не нужны."
             setTextColor(Color.WHITE); textSize = 14f
             setPadding(dp(14), dp(14), dp(14), dp(14)); setBackgroundColor(panel)
         }
-        root.addView(formatCard, params())
-        val prepare = button("СОБРАТЬ СЦЕНАРИЙ И PROMPT")
-        prepare.setOnClickListener { preparePrompt() }; root.addView(prepare, params())
-        val copy = button("КОПИРОВАТЬ PROMPT")
-        copy.setOnClickListener {
-            if (preparedPrompt.isBlank()) preparePrompt()
-            if (preparedPrompt.isNotBlank()) {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("AI Shorts prompt", preparedPrompt))
-                status.text = "Промпт скопирован. Его можно вставить в выбранный генератор видео."
-            }
-        }
-        root.addView(copy, params())
-        val generate = button("ПОДКЛЮЧИТЬ ГЕНЕРАТОР ВИДЕО")
-        generate.setOnClickListener {
-            if (preparedPrompt.isBlank()) preparePrompt()
-            if (preparedPrompt.isNotBlank()) startActivity(android.content.Intent(this, VideoGeneratorActivity::class.java)
-                .putExtra("video_prompt", preparedPrompt)
-                .putExtra("video_duration", duration.selectedItem.toString().substringBefore(" ").toInt()))
-        }
+        root.addView(spec, params())
+        generate = button("СОЗДАТЬ ВИДЕО НА ТЕЛЕФОНЕ")
+        generate.setOnClickListener { startNativeRender() }
         root.addView(generate, params())
-        root.addView(section("5. БЕСПЛАТНЫЕ ОНЛАЙН-ГЕНЕРАТОРЫ"))
-        root.addView(label("Кнопка скопирует готовый промпт и откроет сайт генератора.", 12f, Color.LTGRAY))
-        val h3Free = button("MINIMAX H3 MAX — БЕСПЛАТНЫЕ ПОПЫТКИ")
-        h3Free.setOnClickListener { openFreeGenerator("https://fal.ai/minimax-h3-max", "MiniMax H3 Max") }
-        root.addView(h3Free, params())
-        val wanFree = button("WAN 2.2 — БЕСПЛАТНО")
-        wanFree.setOnClickListener { openFreeGenerator("https://wan2.video/", "Wan 2.2") }
-        root.addView(wanFree, params())
-        root.addView(label("Лимиты и очередь устанавливают сами сервисы. Генерация происходит на их сайтах.", 12f, Color.GRAY))
-        status = label("Готов к созданию нового Shorts.", 14f, Color.rgb(174, 205, 255))
+        status = label("Готов к созданию. Видео будет сохранено в галерею.", 14f, Color.rgb(174, 205, 255))
         root.addView(status, params())
-        root.addView(space(20))
-        root.addView(label("Бесплатное приложение для личного использования. Генерация видео через облачные модели может иметь отдельные тарифы.", 12f, Color.GRAY))
+        root.addView(space(12))
+        root.addView(label("Текущая версия движка создаёт анимированные сцены, движение камеры, эффекты и титры из твоего описания. Фотореалистичные AI-персонажи и генерация новых реалистичных кадров — следующий отдельный этап; сейчас они не имитируются.", 12f, Color.GRAY))
         setContentView(scroll)
     }
 
-    private fun openFreeGenerator(url: String, serviceName: String) {
-        if (preparedPrompt.isBlank()) preparePrompt()
-        if (preparedPrompt.isBlank()) return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("AI Shorts prompt", preparedPrompt))
-        status.text = "Промпт скопирован. Открыл $serviceName — вставь его в поле генерации."
-        try {
-            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-        } catch (_: Exception) {
-            status.text = "Не удалось открыть браузер. Открой $url"
+    private fun startNativeRender() {
+        val text = idea.text.toString().trim()
+        if (text.length < 8) { idea.error = "Опиши идею подробнее"; return }
+        val seconds = duration.selectedItem.toString().substringBefore(" ").toInt()
+        val visualStyle = style.selectedItem.toString()
+        generate.isEnabled = false
+        status.text = "Подготавливаю сцены…"
+        executor.execute {
+            try {
+                val output = File(cacheDir, "native_short_${System.currentTimeMillis()}.mp4")
+                NativeVideoRenderer(this).render(text, seconds, visualStyle, output) { frame, total ->
+                    runOnUiThread { status.text = "Рендер: ${(frame * 100 / total).coerceIn(0,100)}%" }
+                }
+                val saved = saveToGallery(output)
+                output.delete()
+                runOnUiThread {
+                    status.text = "ГОТОВО! Видео сохранено: $saved"
+                    generate.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Ошибка рендера: ${e.message ?: "неизвестная ошибка"}"
+                    generate.isEnabled = true
+                }
+            }
         }
     }
 
-    private fun preparePrompt() {
-        val idea = prompt.text.toString().trim()
-        if (idea.length < 8) { prompt.error = "Опиши идею подробнее"; status.text = "Добавь описание будущего видео."; return }
-        val genreText = genre.selectedItem.toString()
-        val genrePrompt = if (genreText == "Автовыбор темы") "Choose the best fitting genre for the idea" else genreText
-        val seconds = duration.selectedItem.toString()
-        val visual = style.selectedItem.toString()
-        preparedPrompt = """
-            Create a $seconds vertical 9:16 video for YouTube Shorts and TikTok.
-            Topic: $genrePrompt.
-            Visual style: $visual.
-            Idea: $idea
-
-            Build a clear mini-story with a powerful opening in the first 2 seconds,
-            visually interesting scene changes, expressive camera movement, detailed
-            environments, coherent characters and consistent visual continuity.
-            Use dynamic cinematic composition, high-quality lighting and polished editing.
-            Keep the action understandable without relying on background music.
-            No watermark, no logos, no random text, no subtitles unless requested.
-            Output: vertical 9:16, $seconds, high visual quality.
-        """.trimIndent()
-        status.text = "Промпт подготовлен. Нажми «Копировать PROMPT» или нажми «Подключить генератор видео»."
+    private fun saveToGallery(file: File): String {
+        val name = "AI_Studio_${System.currentTimeMillis()}.mp4"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/AI Video Studio")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Не удалось создать видео в галерее")
+            try {
+                contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                    ?: error("Не удалось записать видео")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                return "Галерея → Movies → AI Video Studio"
+            } catch (e: Exception) { contentResolver.delete(uri, null, null); throw e }
+        }
+        val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+        file.copyTo(File(folder, name), overwrite = true)
+        return folder.absolutePath
     }
 
     private fun section(value: String) = label(value, 13f, Color.rgb(133, 184, 255), true)
@@ -145,4 +138,9 @@ class FactoryActivity : Activity() {
     private fun params() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7); bottomMargin = dp(7) }
     private fun space(height: Int) = android.view.View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        executor.shutdown()
+        super.onDestroy()
+    }
 }
