@@ -2,6 +2,7 @@ package com.shortscutter.app
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
