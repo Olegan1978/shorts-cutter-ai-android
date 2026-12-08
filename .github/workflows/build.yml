@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - feature/android-ai-video-engine
 
 permissions:
   contents: read
