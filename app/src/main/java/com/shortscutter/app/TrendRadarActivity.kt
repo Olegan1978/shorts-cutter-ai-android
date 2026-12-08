@@ -72,7 +72,7 @@ class TrendRadarActivity : Activity() {
                 }
                 val all = feeds.flatMap { parseFeed(download(it), if (categoryIndex == 0) "Google Trends" else "Google News") }.distinctBy { it.original.lowercase() }.take(30)
                 val translated = all.map { item ->
-                    val title = if (world && containsLatin(item.original)) translateToRussian(item.original) else item.original
+                    val title = if (regionIndex != 0 && containsLatin(item.original)) translateToRussian(item.original) else item.original
                     item.copy(title = title)
                 }
                 runOnUiThread {
