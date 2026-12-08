@@ -11,6 +11,9 @@
         android:usesCleartextTraffic="false">
 
         <activity
+            android:name=".TrendRadarActivity"
+            android:exported="false" />
+        <activity
             android:name=".FactoryActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
