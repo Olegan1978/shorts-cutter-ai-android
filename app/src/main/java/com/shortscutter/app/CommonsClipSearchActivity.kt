@@ -31,6 +31,8 @@ class CommonsClipSearchActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var query: EditText
     private lateinit var searchButton: Button
+    private lateinit var quantity: Spinner
+    private lateinit var downloadButton: Button
 
     private val sources = listOf(
         "YouTube" to "https://www.youtube.com/results?search_query=",
@@ -70,6 +72,20 @@ class CommonsClipSearchActivity : Activity() {
         searchButton = Button(this).apply { text = "ИСКАТЬ ВЕЗДЕ"; isAllCaps = false }
         searchButton.setOnClickListener { searchEverywhere() }
         root.addView(searchButton, params())
+        root.addView(TextView(this).apply {
+            text = "СКОЛЬКО РОЛИКОВ СКАЧАТЬ?"
+            textSize = 13f; setTextColor(Color.rgb(133, 184, 255))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }, params())
+        quantity = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CommonsClipSearchActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("1 ролик", "2 ролика", "3 ролика", "4 ролика", "5 роликов", "6 роликов"))
+            setSelection(2)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setBackgroundColor(Color.rgb(232, 238, 248))
+        }
+        root.addView(quantity, params())
         status = TextView(this).apply {
             setTextColor(Color.rgb(174, 205, 255)); textSize = 13f
             text = "Один запрос — поиск по YouTube, TikTok, VK, Rutube, Дзену и другим сайтам."
@@ -107,6 +123,7 @@ class CommonsClipSearchActivity : Activity() {
                 clips.clear()
                 clips.addAll(foundClips.distinctBy { it.url })
                 selected.clear()
+                foundClips.indices.take(requestedCount()).forEach { selected.add(it) }
                 renderResults()
                 status.text = buildString {
                     append("Поиск готов: выбери площадку — откроются результаты по запросу «")
@@ -115,7 +132,11 @@ class CommonsClipSearchActivity : Activity() {
                     if (clips.isNotEmpty()) {
                         append(" Найдено ")
                         append(clips.size)
-                        append(" видеофайлов с лицензией для скачивания.")
+                        append(" видеофайлов с лицензией. Запрошено ")
+                        append(requestedCount())
+                        append(", автоматически выбрано ")
+                        append(minOf(clips.size, requestedCount()))
+                        append(".")
                     } else {
                         append(" Видео для прямого скачивания с открытой лицензией не найдено.")
                     }
@@ -192,8 +213,10 @@ class CommonsClipSearchActivity : Activity() {
                         if (checked && selected.size < 6) selected.add(index)
                         else if (checked) { isChecked = false; Toast.makeText(this@CommonsClipSearchActivity, "Максимум 6 роликов", Toast.LENGTH_SHORT).show() }
                         else selected.remove(index)
+                        if (::downloadButton.isInitialized) downloadButton.text = "СКАЧАТЬ ВЫБРАННЫЕ: " + selected.size
                     }
                 }
+                check.isChecked = selected.contains(index)
                 list.addView(check, params())
                 val author = TextView(this).apply {
                     text = "Автор: " + clip.author + "  •  Лицензия и источник"
@@ -202,9 +225,9 @@ class CommonsClipSearchActivity : Activity() {
                 }
                 list.addView(author, params())
             }
-            val download = Button(this).apply { text = "СКАЧАТЬ ВЫБРАННЫЕ ВИДЕО"; isAllCaps = false }
-            download.setOnClickListener { downloadSelected() }
-            list.addView(download, params())
+            downloadButton = Button(this).apply { text = "СКАЧАТЬ ВЫБРАННЫЕ: " + selected.size; isAllCaps = false }
+            downloadButton.setOnClickListener { downloadSelected() }
+            list.addView(downloadButton, params())
         }
     }
 
@@ -215,6 +238,8 @@ class CommonsClipSearchActivity : Activity() {
             setPadding(0, dp(12), 0, dp(8))
         }, params())
     }
+
+    private fun requestedCount(): Int = if (::quantity.isInitialized) quantity.selectedItemPosition + 1 else 3
 
     private fun downloadSelected() {
         if (selected.isEmpty()) { status.text = "Сначала выбери видео с разрешённой лицензией."; return }
