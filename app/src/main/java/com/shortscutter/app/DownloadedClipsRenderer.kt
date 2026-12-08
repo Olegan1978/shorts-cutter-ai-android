@@ -19,7 +19,7 @@ class DownloadedClipsRenderer(private val context: Context) {
             require(file.exists() && file.length() > 1024L) { "Не найден загруженный видеофрагмент" }
             EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file))).build()
         }
-        val composition = Composition.Builder(EditedMediaItemSequence.withVideoFrom(items)).build()
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder(items).build()).build()
         val latch = CountDownLatch(1)
         val failure = AtomicReference<Exception?>(null)
         val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
