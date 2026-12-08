@@ -1,0 +1,130 @@
+package com.shortscutter.app
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.MediaRecorder
+import android.os.Build
+import android.view.Surface
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * First native rendering backend: procedural animated scenes encoded to H.264/MP4.
+ * Everything runs on-device; this is motion-graphics generation, not a diffusion model.
+ */
+class NativeVideoRenderer(private val context: Context) {
+    fun render(prompt: String, seconds: Int, style: String, output: File, onProgress: (Int, Int) -> Unit) {
+        val width = 720
+        val height = 1280
+        val fps = 24
+        val totalFrames = seconds.coerceIn(5, 12) * fps
+        val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        var surface: Surface? = null
+        var started = false
+        try {
+            recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            recorder.setVideoSize(width, height)
+            recorder.setVideoFrameRate(fps)
+            recorder.setVideoEncodingBitRate(5_000_000)
+            recorder.setOutputFile(output.absolutePath)
+            recorder.prepare()
+            surface = recorder.surface
+            recorder.start()
+            started = true
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val title = makeTitle(prompt)
+            for (frame in 0 until totalFrames) {
+                val canvas = surface.lockCanvas(null)
+                try {
+                    drawFrame(canvas, paint, frame, totalFrames, title, prompt, style, width, height)
+                } finally {
+                    surface.unlockCanvasAndPost(canvas)
+                }
+                if (frame % 6 == 0 || frame == totalFrames - 1) onProgress(frame + 1, totalFrames)
+                Thread.sleep(1000L / fps)
+            }
+            recorder.stop()
+            started = false
+        } finally {
+            if (started) runCatching { recorder.stop() }
+            runCatching { surface?.release() }
+            recorder.release()
+        }
+    }
+
+    private fun drawFrame(c: Canvas, p: Paint, frame: Int, total: Int, title: String, prompt: String, style: String, w: Int, h: Int) {
+        val t = frame.toFloat() / total
+        val scene = (t * 3f).toInt().coerceAtMost(2)
+        val local = (t * 3f) - scene
+        val neon = style == "Неон"
+        val energetic = style == "Энергичный"
+        val base = when (scene) { 0 -> Color.rgb(8, 18, 38); 1 -> Color.rgb(20, 13, 39); else -> Color.rgb(8, 30, 39) }
+        c.drawColor(base)
+        val accent = if (neon) Color.rgb(0, 235, 255) else if (energetic) Color.rgb(255, 115, 65) else Color.rgb(100, 160, 255)
+        val cx = w / 2f
+        val cy = h * 0.43f
+        val pulse = 1f + 0.08f * sin(frame * 2.0 * PI / 48.0).toFloat()
+        for (i in 0..11) {
+            val phase = frame * 0.035f + i * (2f * PI.toFloat() / 12f)
+            val radius = 150f + i * 27f + 20f * sin(phase)
+            p.color = Color.argb((24 - i).coerceAtLeast(4) * 5, Color.red(accent), Color.green(accent), Color.blue(accent))
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 3f
+            c.drawCircle(cx + cos(phase) * 35f, cy + sin(phase) * 35f, radius * pulse, p)
+        }
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(35, 255, 255, 255)
+        val grid = 90f
+        for (x in 0..8) c.drawRect(x * grid, 0f, x * grid + 1f, h.toFloat(), p)
+        for (y in 0..14) c.drawRect(0f, y * grid, w.toFloat(), y * grid + 1f, p)
+
+        val shift = (1f - local) * 70f
+        p.color = accent
+        c.drawRoundRect(RectF(70f, 160f + shift, w - 70f, 166f + shift), 3f, 3f, p)
+        p.color = Color.WHITE
+        p.textAlign = Paint.Align.CENTER
+        p.typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+        p.textSize = 58f
+        val lines = wrap(title, 18)
+        var y = 270f + shift
+        for (line in lines.take(3)) { c.drawText(line, cx, y, p); y += 72f }
+        p.textSize = 28f
+        p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        p.color = Color.rgb(205, 220, 245)
+        val body = wrap(prompt, 34).take(5)
+        y = 850f - shift * 0.4f
+        for (line in body) { c.drawText(line, cx, y, p); y += 42f }
+        p.color = accent
+        p.textSize = 22f
+        p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        c.drawText("AI VIDEO STUDIO  •  SCENE ${scene + 1}/3", cx, 1160f, p)
+        p.color = Color.WHITE
+        p.textSize = 18f
+        c.drawText("LOCAL RENDER  •  ${(frame * 100 / total).coerceIn(0,100)}%", cx, 1205f, p)
+    }
+
+    private fun makeTitle(prompt: String): String {
+        val clean = prompt.replace(Regex("[\\r\\n]+"), " ").trim()
+        return clean.take(58).ifBlank { "Новая история" }
+    }
+
+    private fun wrap(value: String, limit: Int): List<String> {
+        val words = value.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val lines = mutableListOf<String>()
+        var line = ""
+        for (word in words) {
+            val candidate = if (line.isEmpty()) word else "$line $word"
+            if (candidate.length > limit && line.isNotEmpty()) { lines.add(line); line = word }
+            else line = candidate
+        }
+        if (line.isNotEmpty()) lines.add(line)
+        return lines
+    }
+}
