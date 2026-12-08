@@ -79,10 +79,12 @@ class CommonsClipSearchActivity : Activity() {
                         val mime = info.optString("mime")
                         val size = info.optLong("size", 0L)
                         val mediaUrl = info.optString("url")
-                        if (!mime.startsWith("video/") || size <= 0L || size > 120L * 1024L * 1024L || !mediaUrl.startsWith("https://")) continue
+                        if ((mime != "video/mp4" && mime != "video/webm") || size <= 0L || size > 120L * 1024L * 1024L || !mediaUrl.startsWith("https://")) continue
                         val meta = info.optJSONObject("extmetadata")
                         val license = cleanMeta(meta?.optJSONObject("LicenseShortName")?.optString("value") ?: "Лицензия не указана")
                         val author = cleanMeta(meta?.optJSONObject("Artist")?.optString("value") ?: "Автор не указан")
+                        val reusable = license.contains("CC BY", true) || license.contains("CC0", true) || license.contains("Public domain", true) || license.contains("общественное достояние", true)
+                        if (!reusable) continue
                         val title = page.optString("title").removePrefix("File:")
                         val pageUrl = "https://commons.wikimedia.org/wiki/" + URLEncoder.encode(page.optString("title").replace(' ', '_'), "UTF-8")
                         found.add(Clip(title, mediaUrl, pageUrl, license, author, size))
