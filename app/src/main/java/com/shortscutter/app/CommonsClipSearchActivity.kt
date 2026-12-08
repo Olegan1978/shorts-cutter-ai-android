@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
  * only reusable Creative Commons/Public Domain files are offered for download.
  */
 class CommonsClipSearchActivity : Activity() {
-    data class Clip(val title: String, val url: String, val page: String, val license: String, val author: String, val size: Long)
+    data class Clip(val title: String, val url: String, val page: String, val license: String, val author: String, val size: Long, val source: String = "Wikimedia Commons")
     data class WebResult(val title: String, val url: String, val source: String, val snippet: String = "")
     private val worker = Executors.newSingleThreadExecutor()
     private val clips = mutableListOf<Clip>()
@@ -111,37 +111,19 @@ class CommonsClipSearchActivity : Activity() {
                 WebResult(name, baseUrl + encoded, name)
             }
             var clipError: String? = null
-            val foundClips = try {
-                searchCommons(term)
-            } catch (e: Exception) {
+            val foundClips = try { (searchCommons(term) + searchInternetArchive(term)).distinctBy { it.url }.sortedBy { it.size }.take(40) } catch (e: Exception) {
                 clipError = e.message ?: "ошибка соединения"
                 emptyList()
             }
             runOnUiThread {
-                webResults.clear()
-                webResults.addAll(foundWeb)
+                
                 clips.clear()
                 clips.addAll(foundClips.distinctBy { it.url })
                 selected.clear()
                 foundClips.indices.take(requestedCount()).forEach { selected.add(it) }
                 renderResults()
-                status.text = buildString {
-                    append("Поиск готов: выбери площадку — откроются результаты по запросу «")
-                    append(term)
-                    append("».")
-                    if (clips.isNotEmpty()) {
-                        append(" Найдено ")
-                        append(clips.size)
-                        append(" видеофайлов с лицензией. Запрошено ")
-                        append(requestedCount())
-                        append(", автоматически выбрано ")
-                        append(minOf(clips.size, requestedCount()))
-                        append(".")
-                    } else {
-                        append(" Видео для прямого скачивания с открытой лицензией не найдено.")
-                    }
-                    if (clipError != null) append(" Каталог лицензированных файлов временно недоступен.")
-                }
+                status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Автоматически отмечено: " + minOf(clips.size, requestedCount()) + ". Измени выбор и нажми «СКАЧАТЬ ВЫБРАННЫЕ»."
+                if (clipError != null) status.append(" Каталог временно недоступен.")
                 searchButton.isEnabled = true
             }
         }
@@ -180,35 +162,59 @@ class CommonsClipSearchActivity : Activity() {
         return found
     }
 
-    private fun renderResults() {
-        list.removeAllViews()
-        if (webResults.isNotEmpty()) {
-            addHeading("ВИДЕОПЛОЩАДКИ И РУССКОЯЗЫЧНЫЕ САЙТЫ")
-            webResults.forEach { item ->
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    setBackgroundColor(Color.rgb(25, 34, 52))
-                }
-                card.addView(TextView(this).apply {
-                    text = item.title; textSize = 15f; setTextColor(Color.WHITE)
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                })
-                card.addView(TextView(this).apply {
-                    text = item.source + "  •  Открыть оригинал"
-                    textSize = 12f; setTextColor(Color.rgb(133, 184, 255))
-                    setPadding(0, dp(5), 0, 0)
-                })
-                card.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(item.url))) }
-                list.addView(card, params())
+    private fun searchInternetArchive(term: String): List<Clip> {
+        val q = URLEncoder.encode("(" + term + ") AND mediatype:movies", "UTF-8")
+        val api = "https://archive.org/advancedsearch.php?q=" + q + "&fl[]=identifier&fl[]=title&fl[]=licenseurl&rows=25&output=json"
+        val body = getText(api)
+        val docs = JSONObject(body).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
+        val found = mutableListOf<Clip>()
+        for (i in 0 until docs.length()) {
+            val doc = docs.optJSONObject(i) ?: continue
+            val id = doc.optString("identifier")
+            if (id.isBlank()) continue
+            val metadata = try { JSONObject(getText("https://archive.org/metadata/" + id)) } catch (_: Exception) { continue }
+            val meta = metadata.optJSONObject("metadata") ?: continue
+            val license = meta.optString("licenseurl", doc.optString("licenseurl"))
+            val lowerLicense = license.lowercase()
+            if (!(lowerLicense.contains("creativecommons.org/licenses/by/") ||
+                lowerLicense.contains("creativecommons.org/publicdomain") ||
+                lowerLicense.contains("creativecommons.org/licenses/zero/") ||
+                lowerLicense.contains("public domain") || lowerLicense.contains("cc0"))) continue
+            val files = metadata.optJSONArray("files") ?: continue
+            for (j in 0 until files.length()) {
+                val file = files.optJSONObject(j) ?: continue
+                val name = file.optString("name")
+                if (!(name.endsWith(".mp4", true) || name.endsWith(".webm", true))) continue
+                val size = file.optString("size").toLongOrNull() ?: 0L
+                if (size !in 1024L..(150L * 1024L * 1024L)) continue
+                val encoded = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+                val direct = "https://archive.org/download/" + id + "/" + encoded
+                found.add(Clip(doc.optString("title", id), direct, "https://archive.org/details/" + id,
+                    license, meta.optString("creator", "Автор не указан"), size, "Internet Archive"))
+                break
             }
         }
+        return found
+    }
+
+    private fun getText(address: String): String {
+        val c = URL(address).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 25000
+        c.setRequestProperty("User-Agent", "ShortsCutterAI/1.2")
+        return try {
+            if (c.responseCode !in 200..299) error("HTTP " + c.responseCode)
+            c.inputStream.bufferedReader().use { it.readText() }
+        } finally { c.disconnect() }
+    }
+
+    private fun renderResults() {
+        list.removeAllViews()
         if (clips.isNotEmpty()) {
             addHeading("МОЖНО СКАЧАТЬ И ИСПОЛЬЗОВАТЬ ПО ЛИЦЕНЗИИ")
             clips.forEachIndexed { index, clip ->
                 val check = CheckBox(this).apply {
                     setTextColor(Color.WHITE); textSize = 13f
-                    text = clip.title + "\n" + clip.license + " • " + (clip.size / 1024L / 1024L) + " МБ"
+                    text = clip.title + "\\n" + clip.source + " • " + clip.license + " • " + (clip.size / 1024L / 1024L) + " МБ"
                     setOnCheckedChangeListener { _, checked ->
                         if (checked && selected.size < 6) selected.add(index)
                         else if (checked) { isChecked = false; Toast.makeText(this@CommonsClipSearchActivity, "Максимум 6 роликов", Toast.LENGTH_SHORT).show() }
