@@ -8,6 +8,9 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 
 /**
  * Native on-device motion-video studio. No browser handoff and no paid API.
@@ -55,19 +58,32 @@ class FactoryActivity : androidx.activity.ComponentActivity() {
             setPadding(dp(14), dp(14), dp(14), dp(14)); setBackgroundColor(panel)
         }
         root.addView(spec, params())
-        val auto = button("⚡ ПОЛНЫЙ АВТОМАТ: НАЙТИ → СКАЧАТЬ → СОБРАТЬ")
-        auto.setOnClickListener {
-            val search = idea.text.toString().trim().lines().firstOrNull { it.isNotBlank() } ?: ""
-            if (search.length < 2) { idea.error = "Сначала опиши тему ролика"; return@setOnClickListener }
-            status.text = "Автоматический режим: ищу разрешённые сцены, затем скачаю и соберу ролик…"
-            startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java)
-                .putExtra("search_query", search)
-                .putExtra("auto_download", true)
-                .putExtra("auto_render", true)
-                .putExtra("video_width", selectedDimensions().first)
-                .putExtra("video_height", selectedDimensions().second), 4102)
+        root.addView(section("3. НОЧНОЙ АВТОПОИСК ПО ТАЙМЕРУ"))
+        root.addView(label("Ищет разные популярные темы, скачивает только открытые видео с подходящей лицензией и собирает их в галерею.", 13f, Color.LTGRAY))
+        val duration = spinner(listOf("30 минут", "1 час", "2 часа", "3 часа"))
+        duration.setSelection(2)
+        root.addView(label("ВРЕМЯ РАБОТЫ", 12f, Color.rgb(133, 184, 255), true))
+        root.addView(duration, params())
+        val limit = spinner(listOf("Без ограничения — до конца таймера", "20 видео", "50 видео"))
+        root.addView(label("ЛИМИТ ЗАГРУЗКИ", 12f, Color.rgb(133, 184, 255), true))
+        root.addView(limit, params())
+        val autoStart = button("🌙 ЗАПУСТИТЬ АВТОПОИСК")
+        autoStart.setOnClickListener {
+            val minutes = when (duration.selectedItemPosition) { 0 -> 30; 1 -> 60; 3 -> 180; else -> 120 }
+            val maxClips = when (limit.selectedItemPosition) { 1 -> 20; 2 -> 50; else -> 0 }
+            val data = Data.Builder().putInt(AutoSearchWorker.KEY_DURATION, minutes).putInt(AutoSearchWorker.KEY_LIMIT, maxClips)
+                .putInt(AutoSearchWorker.KEY_WIDTH, selectedDimensions().first).putInt(AutoSearchWorker.KEY_HEIGHT, selectedDimensions().second).build()
+            val request = OneTimeWorkRequestBuilder<AutoSearchWorker>().setInputData(data).addTag(AutoSearchWorker.UNIQUE_WORK).build()
+            WorkManager.getInstance(applicationContext).enqueueUniqueWork(AutoSearchWorker.UNIQUE_WORK, ExistingWorkPolicy.REPLACE, request)
+            status.text = "Автопоиск запущен на $minutes мин. Можно свернуть приложение. Следи за уведомлением."
         }
-        root.addView(auto, params())
+        root.addView(autoStart, params())
+        val autoStop = button("⏹ ОСТАНОВИТЬ АВТОПОИСК")
+        autoStop.setOnClickListener {
+            WorkManager.getInstance(applicationContext).cancelUniqueWork(AutoSearchWorker.UNIQUE_WORK)
+            status.text = "Отправлена команда остановки автопоиска."
+        }
+        root.addView(autoStop, params())
         val footage = button("🌍 НАЙТИ РЕАЛЬНЫЕ ВИДЕО И СЦЕНЫ")
         footage.setOnClickListener {
             val search = idea.text.toString().trim().lines().firstOrNull { it.isNotBlank() } ?: ""
@@ -103,6 +119,18 @@ class FactoryActivity : androidx.activity.ComponentActivity() {
     private fun observeBackgroundWork() {
         // A WorkManager initialization problem must never prevent the studio screen from opening.
         try {
+            WorkManager.getInstance(applicationContext)
+                .getWorkInfosForUniqueWorkLiveData(AutoSearchWorker.UNIQUE_WORK)
+                .observe(this) { infos ->
+                    val autoWork = infos.firstOrNull() ?: return@observe
+                    when (autoWork.state) {
+                        WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING -> status.text = autoWork.progress.getString("status") ?: "Автопоиск работает в фоне…"
+                        WorkInfo.State.SUCCEEDED -> status.text = "Автопоиск завершён. Сохранено видео: " + autoWork.outputData.getInt("total_saved", 0)
+                        WorkInfo.State.FAILED -> status.text = "Автопоиск завершился с ошибкой: " + (autoWork.outputData.getString("error") ?: "неизвестно")
+                        WorkInfo.State.CANCELLED -> status.text = "Автопоиск остановлен."
+                        else -> Unit
+                    }
+                }
             WorkManager.getInstance(applicationContext)
                 .getWorkInfosForUniqueWorkLiveData("shorts_clip_pipeline")
                 .observe(this) { infos ->
