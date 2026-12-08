@@ -201,7 +201,9 @@ class NativeSpeechNarrator(private val context: Context) {
             }
             if (videoTrack < 0) error("В готовом ролике не найдена видеодорожка")
             extractor.selectTrack(videoTrack)
-            val outVideo = muxer.addTrack(extractor.getTrackFormat(videoTrack))
+            val videoFormat = extractor.getTrackFormat(videoTrack)
+            val videoDurationUs = if (videoFormat.containsKey(MediaFormat.KEY_DURATION)) videoFormat.getLong(MediaFormat.KEY_DURATION) else Long.MAX_VALUE
+            val outVideo = muxer.addTrack(videoFormat)
             val outAudio = muxer.addTrack(audioFormat)
             muxer.start()
             val buffer = ByteBuffer.allocate(2 * 1024 * 1024)
@@ -217,7 +219,7 @@ class NativeSpeechNarrator(private val context: Context) {
                 muxer.writeSampleData(outVideo, buffer, info)
                 extractor.advance()
             }
-            audioSamples.forEach { sample ->
+            audioSamples.filter { it.ptsUs < videoDurationUs }.forEach { sample ->
                 val audioBuffer = ByteBuffer.wrap(sample.bytes)
                 info.offset = 0
                 info.size = sample.bytes.size
