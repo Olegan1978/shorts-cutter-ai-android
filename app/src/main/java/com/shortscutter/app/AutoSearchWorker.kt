@@ -57,7 +57,8 @@ class AutoSearchWorker(context: Context, params: WorkerParameters) : Worker(cont
                     continue
                 }
                 emptyRounds = 0
-                val batch = fresh.take(6).filter { maxClips == 0 || totalSaved < maxClips }
+                val remaining = if (maxClips == 0) 6 else (maxClips - totalSaved).coerceAtMost(6)
+                val batch = fresh.take(remaining)
                 if (batch.isEmpty()) break
                 val paths = ArrayList<String>()
                 val credits = StringBuilder()
@@ -204,7 +205,7 @@ class AutoSearchWorker(context: Context, params: WorkerParameters) : Worker(cont
     }
 
     private fun clean(value: String) = android.text.Html.fromHtml(value, android.text.Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
-    private fun key(url: String) = "u_" + url.hashCode().toUInt().toString(16)
+    private fun key(url: String): String = "u_" + java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
     private fun notice(message: String, count: Int, limit: Int, finished: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!finished && now - lastNotice < 1000L) return
