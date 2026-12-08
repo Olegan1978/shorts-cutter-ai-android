@@ -24,7 +24,7 @@ import androidx.work.WorkManager
 
 /**
  * Unified web video discovery. Web-platform results open at their source;
- * only reusable Creative Commons/Public Domain files are offered for download.
+ * direct public video files are offered for download; platform searches open in their official pages.
  */
 class CommonsClipSearchActivity : Activity() {
     data class Clip(val title: String, val url: String, val page: String, val license: String, val author: String, val size: Long, val source: String = "Wikimedia Commons")
@@ -81,9 +81,25 @@ class CommonsClipSearchActivity : Activity() {
         searchButton = Button(this).apply { text = "ИСКАТЬ ВЕЗДЕ"; isAllCaps = false }
         searchButton.setOnClickListener { searchEverywhere() }
         root.addView(searchButton, params())
+        root.addView(TextView(this).apply {
+            text = "ПОИСК НА ВИДЕОПЛОЩАДКАХ"
+            textSize = 13f; setTextColor(Color.rgb(133, 184, 255))
+            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
+        }, params())
+        sources.forEach { (name, base) ->
+            val platformButton = Button(this).apply {
+                text = "Открыть поиск: $name"
+                isAllCaps = false
+                setOnClickListener {
+                    val term = URLEncoder.encode(query.text.toString().trim(), "UTF-8")
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(base + term)))
+                }
+            }
+            root.addView(platformButton, params())
+        }
         status = TextView(this).apply {
             setTextColor(Color.rgb(174, 205, 255)); textSize = 13f
-            text = "Один запрос — поиск по YouTube, TikTok, VK, Rutube, Дзену и другим сайтам."
+            text = "Ищи прямые файлы и открывай поиск на популярных видеоплощадках."
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
@@ -149,7 +165,7 @@ class CommonsClipSearchActivity : Activity() {
                             renderResults()
                             progressText.text = "Готово к загрузке. Выбери ролики ниже."
                             status.text = if (clips.isEmpty())
-                                "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку."
+                                "Прямые видеофайлы не найдены. Попробуй другой запрос или открой поиск на площадках выше."
                             else "Найдено видеофайлов: ${clips.size}. Отмечено: ${selected.size}."
                             if (clipError != null) status.append(" Один из каталогов временно недоступен.")
                             searchButton.isEnabled = true
@@ -203,9 +219,7 @@ class CommonsClipSearchActivity : Activity() {
             val meta = info.optJSONObject("extmetadata")
             val license = cleanMeta(meta?.optJSONObject("LicenseShortName")?.optString("value") ?: "")
             val author = cleanMeta(meta?.optJSONObject("Artist")?.optString("value") ?: "Автор не указан")
-            val reusable = license.contains("CC BY", true) || license.contains("CC0", true) ||
-                license.contains("Public domain", true) || license.contains("общественное достояние", true)
-            if (!reusable) continue
+            // No license-based filtering in the app's discovery list.
             val pageTitle = page.optString("title")
             val title = pageTitle.removePrefix("File:")
             val pageUrl = "https://commons.wikimedia.org/wiki/" + pageTitle.replace(' ', '_')
@@ -227,11 +241,7 @@ class CommonsClipSearchActivity : Activity() {
             val metadata = try { JSONObject(getText("https://archive.org/metadata/" + id)) } catch (_: Exception) { continue }
             val meta = metadata.optJSONObject("metadata") ?: continue
             val license = meta.optString("licenseurl", doc.optString("licenseurl"))
-            val lowerLicense = license.lowercase()
-            if (!(lowerLicense.contains("creativecommons.org/licenses/by/") ||
-                lowerLicense.contains("creativecommons.org/publicdomain") ||
-                lowerLicense.contains("creativecommons.org/licenses/zero/") ||
-                lowerLicense.contains("public domain") || lowerLicense.contains("cc0"))) continue
+            // Keep searchable archive entries regardless of the metadata license field.
             val files = metadata.optJSONArray("files") ?: continue
             for (j in 0 until files.length()) {
                 val file = files.optJSONObject(j) ?: continue
@@ -262,7 +272,7 @@ class CommonsClipSearchActivity : Activity() {
     private fun renderResults() {
         list.removeAllViews()
         if (clips.isNotEmpty()) {
-            addHeading("МОЖНО СКАЧАТЬ И ИСПОЛЬЗОВАТЬ ПО ЛИЦЕНЗИИ")
+            addHeading("ПРЯМЫЕ ВИДЕОФАЙЛЫ ДЛЯ ЗАГРУЗКИ")
             clips.forEachIndexed { index, clip ->
                 val check = CheckBox(this).apply {
                     setTextColor(Color.WHITE); textSize = 13f
@@ -280,7 +290,7 @@ class CommonsClipSearchActivity : Activity() {
                 check.isChecked = selected.contains(index)
                 list.addView(check, params())
                 val author = TextView(this).apply {
-                    text = "Автор: " + clip.author + "  •  Лицензия и источник"
+                    text = "Источник: " + clip.source + "  •  Открыть оригинал"
                     textSize = 11f; setTextColor(Color.rgb(133, 184, 255))
                     setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(clip.page))) }
                 }
