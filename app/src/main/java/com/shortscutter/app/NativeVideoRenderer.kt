@@ -22,7 +22,7 @@ class NativeVideoRenderer(private val context: Context) {
         val width = 720
         val height = 1280
         val fps = 24
-        val totalFrames = seconds.coerceIn(5, 12) * fps
+        val totalFrames = seconds.coerceIn(12, 60) * fps
         val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         var surface: Surface? = null
         var started = false
@@ -40,10 +40,11 @@ class NativeVideoRenderer(private val context: Context) {
             started = true
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val title = makeTitle(prompt)
+            val sceneTexts = makeSceneTexts(prompt)
             for (frame in 0 until totalFrames) {
                 val canvas = surface.lockCanvas(null)
                 try {
-                    drawFrame(canvas, paint, frame, totalFrames, title, prompt, style, width, height)
+                    drawFrame(canvas, paint, frame, totalFrames, title, sceneTexts, style, width, height)
                 } finally {
                     surface.unlockCanvasAndPost(canvas)
                 }
@@ -59,7 +60,7 @@ class NativeVideoRenderer(private val context: Context) {
         }
     }
 
-    private fun drawFrame(c: Canvas, p: Paint, frame: Int, total: Int, title: String, prompt: String, style: String, w: Int, h: Int) {
+    private fun drawFrame(c: Canvas, p: Paint, frame: Int, total: Int, title: String, sceneTexts: List<String>, style: String, w: Int, h: Int) {
         val t = frame.toFloat() / total
         val scene = (t * 3f).toInt().coerceAtMost(2)
         val local = (t * 3f) - scene
@@ -98,21 +99,26 @@ class NativeVideoRenderer(private val context: Context) {
         p.textSize = 28f
         p.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
         p.color = Color.rgb(205, 220, 245)
-        val body = wrap(prompt, 34).take(5)
+        val body = wrap(sceneTexts[scene.coerceIn(0, sceneTexts.lastIndex)], 34).take(5)
         y = 850f - shift * 0.4f
         for (line in body) { c.drawText(line, cx, y, p); y += 42f }
         p.color = accent
         p.textSize = 22f
         p.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        c.drawText("AI VIDEO STUDIO  •  SCENE ${scene + 1}/3", cx, 1160f, p)
-        p.color = Color.WHITE
-        p.textSize = 18f
-        c.drawText("LOCAL RENDER  •  ${(frame * 100 / total).coerceIn(0,100)}%", cx, 1205f, p)
+        c.drawText("СЦЕНА ${scene + 1}/3", cx, 1160f, p)
     }
 
     private fun makeTitle(prompt: String): String {
         val clean = prompt.replace(Regex("[\\r\\n]+"), " ").trim()
-        return clean.take(58).ifBlank { "Новая история" }
+        val quoted = Regex("«([^»]+)»").find(clean)?.groupValues?.get(1)
+        return (quoted ?: clean.substringBefore(".").take(58)).ifBlank { "Новая история" }
+    }
+
+    private fun makeSceneTexts(prompt: String): List<String> {
+        val topic = Regex("«([^»]+)»").find(prompt)?.groupValues?.get(1) ?: prompt.take(90)
+        val details = prompt.lines().map { it.trim() }.filter { it.length > 18 && !it.startsWith("Создай") && !it.startsWith("Не копируй") }
+        val fallback = listOf("Завязка: $topic", "Развитие: покажи действие и изменение ситуации по теме $topic", "Финал: неожиданный поворот и сильная заключительная сцена по теме $topic")
+        return (details + fallback).distinct().take(3).let { values -> if (values.size >= 3) values else values + fallback.drop(values.size) }
     }
 
     private fun wrap(value: String, limit: Int): List<String> {
