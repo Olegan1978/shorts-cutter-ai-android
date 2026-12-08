@@ -4,10 +4,7 @@ import java.util.UUID
 
 /**
  * Platform-independent project description for the AI Video Engine.
- *
- * This module stores the edit plan; it does not pretend that a phone can run
- * heavyweight photorealistic video diffusion models. Generation backends are
- * plugged in behind EngineBackend when available.
+ * Heavyweight video-generation models are optional backends, not a phone requirement.
  */
 data class VideoProject(
     val id: String = UUID.randomUUID().toString(),
@@ -16,16 +13,25 @@ data class VideoProject(
     val aspectRatio: AspectRatio = AspectRatio.VERTICAL_9_16,
     val resolution: VideoResolution = VideoResolution.P720,
     val fps: Int = 30,
+    val characters: List<CharacterProfile> = emptyList(),
     val scenes: List<VideoScene> = emptyList(),
     val createdAtEpochMs: Long = System.currentTimeMillis()
 ) {
-    fun validate(): List<String> = buildList {
+    fun validate(requireScenes: Boolean = true): List<String> = buildList {
         if (title.isBlank()) add("Название проекта не задано")
         if (fps !in 24..60) add("Частота кадров должна быть от 24 до 60")
-        if (scenes.isEmpty()) add("Добавьте хотя бы одну сцену")
+        if (requireScenes && scenes.isEmpty()) add("Добавьте хотя бы одну сцену")
+        characters.forEachIndexed { index, character ->
+            if (character.name.isBlank()) add("Персонаж ${index + 1}: укажите имя")
+            if (character.visualDescription.isBlank()) add("Персонаж ${index + 1}: добавьте внешность")
+        }
+        val characterIds = characters.map { it.id }.toSet()
         scenes.forEachIndexed { index, scene ->
             if (scene.durationMs <= 0L) add("Сцена ${index + 1}: длительность должна быть больше нуля")
             if (scene.description.isBlank()) add("Сцена ${index + 1}: добавьте описание")
+            scene.characterIds.filterNot { it in characterIds }.forEach {
+                add("Сцена ${index + 1}: персонаж не найден в проекте")
+            }
         }
     }
 }
@@ -36,9 +42,7 @@ enum class AspectRatio(val width: Int, val height: Int) {
     SQUARE_1_1(1, 1)
 }
 
-enum class VideoResolution(val shortEdge: Int) {
-    P480(480), P720(720), P1080(1080)
-}
+enum class VideoResolution(val shortEdge: Int) { P480(480), P720(720), P1080(1080) }
 
 data class CharacterProfile(
     val id: String = UUID.randomUUID().toString(),
@@ -74,7 +78,7 @@ data class DialogueLine(
 
 enum class VoiceEmotion { NEUTRAL, HAPPY, SAD, ANGRY, WHISPER, EXCITED }
 
-/** A backend can be on-device today or a user's desktop GPU later. */
+/** A backend can run on-device today or on a user's desktop GPU later. */
 interface EngineBackend {
     val id: String
     val displayName: String
