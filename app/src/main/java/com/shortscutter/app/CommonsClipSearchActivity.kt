@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -33,6 +35,10 @@ class CommonsClipSearchActivity : Activity() {
     private lateinit var searchButton: Button
     private lateinit var quantity: Spinner
     private lateinit var downloadButton: Button
+    private lateinit var progressText: TextView
+    private lateinit var progressBar: ProgressBar
+    private val ui = Handler(Looper.getMainLooper())
+    @Volatile private var downloading = false
 
     private val sources = listOf(
         "YouTube" to "https://www.youtube.com/results?search_query=",
@@ -93,6 +99,22 @@ class CommonsClipSearchActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
         root.addView(status, params())
+        progressText = TextView(this).apply {
+            setTextColor(Color.rgb(174, 205, 255)); textSize = 12f
+            gravity = Gravity.CENTER; text = "Загрузка не начата"
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        root.addView(progressText, params())
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = 0
+        }
+        root.addView(progressBar, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(3); bottomMargin = dp(8) })
+        downloadButton = Button(this).apply {
+            text = "⬇ СКАЧАТЬ ВЫБРАННЫЕ: 0"; isAllCaps = false
+            isEnabled = false; textSize = 15f
+        }
+        downloadButton.setOnClickListener { downloadSelected() }
+        root.addView(downloadButton, params())
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         root.addView(list, params())
         setContentView(scroll)
@@ -103,6 +125,9 @@ class CommonsClipSearchActivity : Activity() {
         val term = query.text.toString().trim()
         if (term.length < 2) { query.error = "Введи тему поиска"; return }
         searchButton.isEnabled = false
+        downloadButton.isEnabled = false
+        progressBar.progress = 0
+        progressText.text = "Поиск источников…"
         status.text = "Готовлю поиск по видеоплощадкам…"
         list.removeAllViews()
         worker.execute {
@@ -124,6 +149,7 @@ class CommonsClipSearchActivity : Activity() {
                 selected.clear()
                 foundClips.indices.take(requestedCount()).forEach { selected.add(it) }
                 renderResults()
+                progressText.text = "Готово к загрузке. Выбери ролики ниже."
                 status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Автоматически отмечено: " + minOf(clips.size, requestedCount()) + ". Измени выбор и нажми «СКАЧАТЬ ВЫБРАННЫЕ»."
                 if (clipError != null) status.append(" Каталог временно недоступен.")
                 searchButton.isEnabled = true
@@ -236,9 +262,8 @@ class CommonsClipSearchActivity : Activity() {
                 }
                 list.addView(author, params())
             }
-            downloadButton = Button(this).apply { text = "СКАЧАТЬ ВЫБРАННЫЕ: " + selected.size; isAllCaps = false }
-            downloadButton.setOnClickListener { downloadSelected() }
-            list.addView(downloadButton, params())
+            downloadButton.text = "⬇ СКАЧАТЬ ВЫБРАННЫЕ: " + selected.size
+            downloadButton.isEnabled = selected.isNotEmpty() && !downloading
         }
     }
 
@@ -253,33 +278,90 @@ class CommonsClipSearchActivity : Activity() {
     private fun requestedCount(): Int = if (::quantity.isInitialized) quantity.selectedItemPosition + 1 else 3
 
     private fun downloadSelected() {
+        if (downloading) return
         if (selected.isEmpty()) { status.text = "Сначала выбери видео с разрешённой лицензией."; return }
         val chosen = selected.map { clips[it] }
-        status.text = "Загружаю выбранные видео…"
+        downloading = true
+        downloadButton.isEnabled = false
+        searchButton.isEnabled = false
+        progressBar.progress = 0
+        progressText.text = "Подготовка загрузки…"
+        status.text = "Загружаю ${chosen.size} выбранных роликов"
         worker.execute {
+            val paths = ArrayList<String>()
+            val attribution = StringBuilder()
             try {
-                val paths = ArrayList<String>()
-                val attribution = StringBuilder()
                 chosen.forEachIndexed { index, clip ->
-                    val connection = URL(clip.url).openConnection() as HttpURLConnection
-                    connection.connectTimeout = 20000; connection.readTimeout = 30000
-                    connection.setRequestProperty("User-Agent", "ShortsCutterAI/1.1")
+                    ui.post {
+                        progressText.text = "Файл ${index + 1} из ${chosen.size}: ${clip.title}"
+                        progressBar.progress = (index * 100 / chosen.size)
+                        status.text = "Подключаюсь к источнику…"
+                    }
+                    val connection = (URL(clip.url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 20000
+                        readTimeout = 45000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "ShortsCutterAI/1.3")
+                        setRequestProperty("Accept", "video/mp4, video/webm, application/octet-stream, */*")
+                    }
                     val ext = if (clip.url.substringBefore('?').endsWith(".webm", true)) ".webm" else ".mp4"
                     val file = File(cacheDir, "web_clip_" + System.currentTimeMillis() + "_" + index + ext)
-                    connection.inputStream.use { input -> FileOutputStream(file).use { output -> input.copyTo(output) } }
-                    connection.disconnect()
-                    if (file.length() < 1024L) { file.delete(); error("Файл повреждён: " + clip.title) }
-                    paths.add(file.absolutePath)
-                    attribution.append(clip.title).append("\nАвтор: ").append(clip.author)
-                        .append("\nЛицензия: ").append(clip.license).append("\nИсточник: ").append(clip.page).append("\n\n")
+                    try {
+                        val code = connection.responseCode
+                        if (code !in 200..299) error("HTTP $code")
+                        val contentType = connection.contentType.orEmpty().lowercase()
+                        if (contentType.contains("text/html") || contentType.contains("application/json")) error("Сервер вернул страницу вместо видео")
+                        val expected = connection.contentLengthLong
+                        if (expected > 150L * 1024L * 1024L) error("Файл больше лимита 150 МБ")
+                        var received = 0L
+                        connection.inputStream.use { input ->
+                            FileOutputStream(file).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    output.write(buffer, 0, count)
+                                    received += count
+                                    val filePercent = if (expected > 0) (received * 100 / expected).toInt().coerceIn(0,100) else -1
+                                    val totalPercent = ((index * 100) + if (filePercent >= 0) filePercent else 0) / chosen.size
+                                    ui.post {
+                                        progressBar.progress = totalPercent
+                                        val current = "%.1f".format(received / 1024.0 / 1024.0)
+                                        progressText.text = "Файл ${index + 1}/${chosen.size}: $current МБ" +
+                                            if (expected > 0) " / " + "%.1f".format(expected / 1024.0 / 1024.0) + " МБ ($filePercent%)" else " (размер неизвестен)"
+                                    }
+                                }
+                            }
+                        }
+                        if (received < 1024L) error("Получен пустой или слишком маленький файл")
+                        if (expected > 0 && received != expected) error("Загрузка оборвалась: получено $received из $expected байт")
+                        paths.add(file.absolutePath)
+                        attribution.append(clip.title).append("\nАвтор: ").append(clip.author)
+                            .append("\nЛицензия: ").append(clip.license).append("\nИсточник: ").append(clip.page).append("\n\n")
+                    } catch (e: Exception) {
+                        file.delete()
+                        throw IllegalStateException("${clip.title}: ${e.message ?: "ошибка скачивания"}", e)
+                    } finally {
+                        connection.disconnect()
+                    }
                 }
                 File(cacheDir, "clip_attribution.txt").writeText(attribution.toString())
-                runOnUiThread {
+                ui.post {
+                    progressBar.progress = 100
+                    progressText.text = "Загружено успешно: ${paths.size} из ${chosen.size}"
+                    status.text = "Все ролики загружены. Передаю их в редактор…"
                     setResult(Activity.RESULT_OK, Intent().putStringArrayListExtra("clip_paths", paths))
                     finish()
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Не удалось скачать видео: " + (e.message ?: "ошибка загрузки") }
+                paths.forEach { File(it).delete() }
+                ui.post {
+                    progressText.text = "Загрузка не завершена"
+                    status.text = "Не удалось скачать: ${e.message ?: "ошибка сети"}. Попробуй другой файл или источник."
+                    downloading = false
+                    searchButton.isEnabled = true
+                    downloadButton.isEnabled = selected.isNotEmpty()
+                }
             }
         }
     }
