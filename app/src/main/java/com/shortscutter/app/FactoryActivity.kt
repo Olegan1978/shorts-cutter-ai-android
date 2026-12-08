@@ -28,6 +28,7 @@ class FactoryActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var generate: Button
     private lateinit var voiceover: CheckBox
+    private var selectedClipPaths: ArrayList<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +66,12 @@ class FactoryActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(14)); setBackgroundColor(panel)
         }
         root.addView(spec, params())
+        val footage = button("🌍 НАЙТИ РЕАЛЬНЫЕ ВИДЕО И СЦЕНЫ")
+        footage.setOnClickListener {
+            val search = idea.text.toString().trim().lines().firstOrNull { it.isNotBlank() } ?: ""
+            startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java).putExtra("search_query", search), 4102)
+        }
+        root.addView(footage, params())
         voiceover = CheckBox(this).apply {
             text = "Добавить русскую озвучку в видео"
             isChecked = true
@@ -83,18 +90,30 @@ class FactoryActivity : Activity() {
         setContentView(scroll)
     }
 
+
+    @Deprecated("Legacy activity result used for compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4102 && resultCode == Activity.RESULT_OK) {
+            selectedClipPaths = data?.getStringArrayListExtra("clip_paths")
+            status.text = "Выбрано реальных видео: " + (selectedClipPaths?.size ?: 0) + ". Нажми «Создать видео»."
+        }
+    }
+
     private fun startNativeRender() {
         val text = idea.text.toString().trim()
         if (text.length < 8) { idea.error = "Опиши идею подробнее"; return }
         val seconds = duration.selectedItem.toString().substringBefore(" ").toInt().coerceIn(12, 60)
         val visualStyle = style.selectedItem.toString()
         val addVoice = voiceover.isChecked
+        val clips = selectedClipPaths?.toList().orEmpty()
         generate.isEnabled = false
-        status.text = "Подготавливаю сцены…"
+        status.text = if (clips.isNotEmpty()) "Собираю ролик из реальных сцен…" else "Подготавливаю сцены…"
         executor.execute {
             try {
-                val output = File(cacheDir, "native_short_${System.currentTimeMillis()}.mp4")
-                NativeVideoRenderer(this).render(text, seconds, visualStyle, output) { frame, total ->
+                val output = File(cacheDir, "shorts_" + System.currentTimeMillis() + ".mp4")
+                if (clips.isNotEmpty()) DownloadedClipsRenderer(this).render(clips, output)
+                else NativeVideoRenderer(this).render(text, seconds, visualStyle, output) { frame, total ->
                     runOnUiThread { status.text = "Рендер видео: ${(frame * 100 / total).coerceIn(0,100)}%" }
                 }
                 if (addVoice) {
