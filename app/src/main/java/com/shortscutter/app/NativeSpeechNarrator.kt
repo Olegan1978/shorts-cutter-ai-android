@@ -40,17 +40,16 @@ class NativeSpeechNarrator(private val context: Context) {
 
     private fun synthesizeOfflineRussian(text: String, output: File) {
         val ready = CountDownLatch(1)
-        var engine: TextToSpeech? = null
         var initStatus = TextToSpeech.ERROR
-        engine = TextToSpeech(context.applicationContext) { status ->
+        val ttsEngine = TextToSpeech(context.applicationContext) { status ->
             initStatus = status
             ready.countDown()
         }
         if (!ready.await(25, TimeUnit.SECONDS) || initStatus != TextToSpeech.SUCCESS) {
-            engine.shutdown()
+            ttsEngine.shutdown()
             error("Не удалось запустить системную озвучку Android")
         }
-        val tts = engine
+        val tts = ttsEngine
         try {
             val voice = tts.voices?.filter {
                 it.locale.language == "ru" && !it.isNetworkConnectionRequired
@@ -223,7 +222,7 @@ class NativeSpeechNarrator(private val context: Context) {
                 info.offset = 0
                 info.size = sample.bytes.size
                 info.presentationTimeUs = sample.ptsUs
-                info.flags = sample.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG.inv()
+                info.flags = sample.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME
                 muxer.writeSampleData(outAudio, audioBuffer, info)
             }
         } finally {
