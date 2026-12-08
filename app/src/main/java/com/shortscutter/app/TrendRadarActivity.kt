@@ -83,12 +83,16 @@ class TrendRadarActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Не удалось загрузить: ${e.message ?: "ошибка сети"}. Проверь интернет." }
+                val reason = e.message ?: "ошибка сети"
+                runOnUiThread { status.text = "Не удалось загрузить: $reason. Проверь интернет." }
             }
         }
     }
 
-    private fun googleNewsSearch(query: String) = "https://news.google.com/rss/search?q=${URLEncoder.encode(query, "UTF-8")}&hl=ru&gl=RU&ceid=RU:ru"
+    private fun googleNewsSearch(query: String): String {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        return "https://news.google.com/rss/search?q=$encoded&hl=ru&gl=RU&ceid=RU:ru"
+    }
 
     private fun download(address: String): String {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
@@ -129,10 +133,11 @@ class TrendRadarActivity : Activity() {
     }
 
     private fun translateToRussian(value: String): String = try {
-        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=${URLEncoder.encode(value, "UTF-8")}"
+        val encoded = URLEncoder.encode(value, "UTF-8")
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=$encoded"
         val raw = download(url)
         Regex("""\["((?:[^"\\]|\\.)*)",""").find(raw)?.groupValues?.get(1)?.let {
-            org.json.JSONTokener("\\"$it\\"").nextValue().toString()
+            org.json.JSONTokener("\"$it\"").nextValue().toString()
         } ?: value
     } catch (_: Exception) { value }
 
