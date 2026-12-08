@@ -27,6 +27,7 @@ class FactoryActivity : Activity() {
     private lateinit var style: Spinner
     private lateinit var status: TextView
     private lateinit var generate: Button
+    private lateinit var voiceover: CheckBox
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +65,14 @@ class FactoryActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(14)); setBackgroundColor(panel)
         }
         root.addView(spec, params())
+        voiceover = CheckBox(this).apply {
+            text = "Добавить русскую озвучку в видео"
+            isChecked = true
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+        }
+        root.addView(voiceover, params())
         generate = button("СОЗДАТЬ ВИДЕО НА ТЕЛЕФОНЕ")
         generate.setOnClickListener { startNativeRender() }
         root.addView(generate, params())
@@ -79,13 +88,18 @@ class FactoryActivity : Activity() {
         if (text.length < 8) { idea.error = "Опиши идею подробнее"; return }
         val seconds = duration.selectedItem.toString().substringBefore(" ").toInt().coerceIn(12, 60)
         val visualStyle = style.selectedItem.toString()
+        val addVoice = voiceover.isChecked
         generate.isEnabled = false
         status.text = "Подготавливаю сцены…"
         executor.execute {
             try {
                 val output = File(cacheDir, "native_short_${System.currentTimeMillis()}.mp4")
                 NativeVideoRenderer(this).render(text, seconds, visualStyle, output) { frame, total ->
-                    runOnUiThread { status.text = "Рендер: ${(frame * 100 / total).coerceIn(0,100)}%" }
+                    runOnUiThread { status.text = "Рендер видео: ${(frame * 100 / total).coerceIn(0,100)}%" }
+                }
+                if (addVoice) {
+                    runOnUiThread { status.text = "Создаю русскую озвучку и добавляю её в видео…" }
+                    NativeSpeechNarrator(this).addRussianVoice(output, makeNarration(text))
                 }
                 val saved = saveToGallery(output)
                 output.delete()
@@ -99,6 +113,19 @@ class FactoryActivity : Activity() {
                     generate.isEnabled = true
                 }
             }
+        }
+    }
+
+
+    private fun makeNarration(prompt: String): String {
+        val topic = Regex("«([^»]+)»").find(prompt)?.groupValues?.get(1)
+            ?: prompt.lines().firstOrNull { it.isNotBlank() }?.take(180)
+            ?: "Новая история"
+        val contextLine = Regex("Текст для понимания темы:\\s*([^\\n]+)").find(prompt)?.groupValues?.get(1)?.take(260)
+        return buildString {
+            append("Сегодня наша история о теме: ").append(topic).append(". ")
+            if (!contextLine.isNullOrBlank()) append(contextLine).append(". ")
+            append("В этой истории важно не только то, что произошло, но и почему это произошло. Дослушай до конца — самое интересное впереди.")
         }
     }
 
