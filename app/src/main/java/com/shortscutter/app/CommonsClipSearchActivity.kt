@@ -372,7 +372,8 @@ class CommonsClipSearchActivity : Activity() {
                     progressBar.progress = 100
                     progressText.text = "Загружено успешно: ${paths.size} из ${chosen.size}"
                     status.text = "Все ролики загружены. Передаю их в редактор…"
-                    setResult(Activity.RESULT_OK, Intent().putStringArrayListExtra("clip_paths", paths))
+                    setResult(Activity.RESULT_OK, Intent().putStringArrayListExtra("clip_paths", paths)
+                        .putExtra("auto_render", intent.getBooleanExtra("auto_render", false)))
                     finish()
                 }
             } catch (e: Exception) {
