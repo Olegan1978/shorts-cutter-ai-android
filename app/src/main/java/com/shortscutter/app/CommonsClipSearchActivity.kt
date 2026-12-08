@@ -111,10 +111,12 @@ class CommonsClipSearchActivity : Activity() {
                 WebResult(name, baseUrl + encoded, name)
             }
             var clipError: String? = null
-            val foundClips = try { (searchCommons(term) + searchInternetArchive(term)).distinctBy { it.url }.sortedBy { it.size }.take(40) } catch (e: Exception) {
-                clipError = e.message ?: "ошибка соединения"
-                emptyList()
+            val found = mutableListOf<Clip>()
+            try { found.addAll(searchCommons(term)) } catch (e: Exception) { clipError = "Wikimedia Commons: " + (e.message ?: "ошибка") }
+            try { found.addAll(searchInternetArchive(term)) } catch (e: Exception) {
+                clipError = (clipError?.plus("; ") ?: "") + "Internet Archive: " + (e.message ?: "ошибка")
             }
+            val foundClips = found.distinctBy { it.url }.sortedBy { it.size }.take(40)
             runOnUiThread {
                 
                 clips.clear()
@@ -219,7 +221,10 @@ class CommonsClipSearchActivity : Activity() {
                         if (checked && selected.size < 6) selected.add(index)
                         else if (checked) { isChecked = false; Toast.makeText(this@CommonsClipSearchActivity, "Максимум 6 роликов", Toast.LENGTH_SHORT).show() }
                         else selected.remove(index)
-                        if (::downloadButton.isInitialized) downloadButton.text = "СКАЧАТЬ ВЫБРАННЫЕ: " + selected.size
+                        if (::downloadButton.isInitialized) {
+                            downloadButton.text = "СКАЧАТЬ ВЫБРАННЫЕ: " + selected.size
+                            downloadButton.isEnabled = selected.isNotEmpty()
+                        }
                     }
                 }
                 check.isChecked = selected.contains(index)
