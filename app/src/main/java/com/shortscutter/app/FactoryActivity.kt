@@ -78,11 +78,33 @@ class FactoryActivity : Activity() {
                 .putExtra("video_duration", duration.selectedItem.toString().substringBefore(" ").toInt()))
         }
         root.addView(generate, params())
+        root.addView(section("5. БЕСПЛАТНЫЕ ОНЛАЙН-ГЕНЕРАТОРЫ"))
+        root.addView(label("Кнопка скопирует готовый промпт и откроет сайт генератора.", 12f, Color.LTGRAY))
+        val h3Free = button("MINIMAX H3 MAX — БЕСПЛАТНЫЕ ПОПЫТКИ")
+        h3Free.setOnClickListener { openFreeGenerator("https://fal.ai/minimax-h3-max", "MiniMax H3 Max") }
+        root.addView(h3Free, params())
+        val wanFree = button("WAN 2.2 — БЕСПЛАТНО")
+        wanFree.setOnClickListener { openFreeGenerator("https://wan2.video/", "Wan 2.2") }
+        root.addView(wanFree, params())
+        root.addView(label("Лимиты и очередь устанавливают сами сервисы. Генерация происходит на их сайтах.", 12f, Color.GRAY))
         status = label("Готов к созданию нового Shorts.", 14f, Color.rgb(174, 205, 255))
         root.addView(status, params())
         root.addView(space(20))
         root.addView(label("Бесплатное приложение для личного использования. Генерация видео через облачные модели может иметь отдельные тарифы.", 12f, Color.GRAY))
         setContentView(scroll)
+    }
+
+    private fun openFreeGenerator(url: String, serviceName: String) {
+        if (preparedPrompt.isBlank()) preparePrompt()
+        if (preparedPrompt.isBlank()) return
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("AI Shorts prompt", preparedPrompt))
+        status.text = "Промпт скопирован. Открыл $serviceName — вставь его в поле генерации."
+        try {
+            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (_: Exception) {
+            status.text = "Не удалось открыть браузер. Открой $url"
+        }
     }
 
     private fun preparePrompt() {
