@@ -67,6 +67,17 @@ class FactoryActivity : Activity() {
             setPadding(dp(14), dp(14), dp(14), dp(14)); setBackgroundColor(panel)
         }
         root.addView(spec, params())
+        val auto = button("⚡ ПОЛНЫЙ АВТОМАТ: НАЙТИ → СКАЧАТЬ → СОБРАТЬ")
+        auto.setOnClickListener {
+            val search = idea.text.toString().trim().lines().firstOrNull { it.isNotBlank() } ?: ""
+            if (search.length < 2) { idea.error = "Сначала опиши тему ролика"; return@setOnClickListener }
+            status.text = "Автоматический режим: ищу разрешённые сцены, затем скачаю и соберу ролик…"
+            startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java)
+                .putExtra("search_query", search)
+                .putExtra("auto_download", true)
+                .putExtra("auto_render", true), 4102)
+        }
+        root.addView(auto, params())
         val footage = button("🌍 НАЙТИ РЕАЛЬНЫЕ ВИДЕО И СЦЕНЫ")
         footage.setOnClickListener {
             val search = idea.text.toString().trim().lines().firstOrNull { it.isNotBlank() } ?: ""
@@ -97,7 +108,9 @@ class FactoryActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 4102 && resultCode == Activity.RESULT_OK) {
             selectedClipPaths = data?.getStringArrayListExtra("clip_paths")
-            status.text = "Выбрано реальных видео: " + (selectedClipPaths?.size ?: 0) + ". Нажми «Создать видео»."
+            status.text = "Выбрано реальных видео: " + (selectedClipPaths?.size ?: 0) + "."
+            if (data?.getBooleanExtra("auto_render", false) == true) startNativeRender()
+            else status.append(" Нажми «Создать видео».")
         }
     }
 
