@@ -68,17 +68,32 @@ class NativeVideoRenderer(private val context: Context) {
         val energetic = style == "Энергичный"
         val base = when (scene) { 0 -> Color.rgb(8, 18, 38); 1 -> Color.rgb(20, 13, 39); else -> Color.rgb(8, 30, 39) }
         c.drawColor(base)
-        val accent = if (neon) Color.rgb(0, 235, 255) else if (energetic) Color.rgb(255, 115, 65) else Color.rgb(100, 160, 255)
+        val variation = (promptHash(style, title) % 70).toInt()
+        val accent = if (neon) Color.rgb(0, 185 + variation, 210 + variation / 2) else if (energetic) Color.rgb(225 + variation / 3, 85 + variation, 45) else Color.rgb(70 + variation, 135 + variation / 2, 235)
         val cx = w / 2f
         val cy = h * 0.43f
         val pulse = 1f + 0.08f * sin(frame * 2.0 * PI / 48.0).toFloat()
-        for (i in 0..11) {
-            val phase = frame * 0.035f + i * (2f * PI.toFloat() / 12f)
-            val radius = 150f + i * 27f + 20f * sin(phase)
-            p.color = Color.argb((24 - i).coerceAtLeast(4) * 5, Color.red(accent), Color.green(accent), Color.blue(accent))
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 3f
-            c.drawCircle(cx + cos(phase) * 35f, cy + sin(phase) * 35f, radius * pulse, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 3f
+        when (scene) {
+            0 -> for (i in 0..11) {
+                val phase = frame * 0.035f + i * (2f * PI.toFloat() / 12f)
+                val radius = 150f + i * 27f + 20f * sin(phase)
+                p.color = Color.argb((24 - i).coerceAtLeast(4) * 5, Color.red(accent), Color.green(accent), Color.blue(accent))
+                c.drawCircle(cx + cos(phase) * 35f, cy + sin(phase) * 35f, radius * pulse, p)
+            }
+            1 -> for (i in 0..8) {
+                val offset = ((frame * 13 + i * 151) % 950).toFloat()
+                p.color = Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent))
+                c.drawRoundRect(RectF(80f + i * 55f, 260f + offset, 130f + i * 55f, 285f + offset), 12f, 12f, p)
+            }
+            else -> for (i in 0..35) {
+                val angle = i * (2f * PI.toFloat() / 36f) + frame * 0.012f
+                val inner = 90f + 20f * sin(frame * 0.05f + i)
+                val outer = 240f + 35f * cos(frame * 0.04f + i)
+                p.color = Color.argb(100 + (i % 5) * 25, Color.red(accent), Color.green(accent), Color.blue(accent))
+                c.drawLine(cx + cos(angle) * inner, cy + sin(angle) * inner, cx + cos(angle) * outer, cy + sin(angle) * outer, p)
+            }
         }
         p.style = Paint.Style.FILL
         p.color = Color.argb(35, 255, 255, 255)
@@ -113,6 +128,8 @@ class NativeVideoRenderer(private val context: Context) {
         val quoted = Regex("«([^»]+)»").find(clean)?.groupValues?.get(1)
         return (quoted ?: clean.substringBefore(".").take(58)).ifBlank { "Новая история" }
     }
+
+    private fun promptHash(style: String, title: String): Long = (style + title).hashCode().toLong().let { kotlin.math.abs(it) }
 
     private fun makeSceneTexts(prompt: String): List<String> {
         val topic = Regex("«([^»]+)»").find(prompt)?.groupValues?.get(1) ?: prompt.take(90)
