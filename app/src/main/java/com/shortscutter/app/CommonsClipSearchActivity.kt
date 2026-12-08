@@ -17,6 +17,10 @@ import java.net.URLDecoder
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 
 /**
  * Unified web video discovery. Web-platform results open at their source;
@@ -33,7 +37,6 @@ class CommonsClipSearchActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var query: EditText
     private lateinit var searchButton: Button
-    private lateinit var quantity: Spinner
     private lateinit var downloadButton: Button
     private lateinit var progressText: TextView
     private lateinit var progressBar: ProgressBar
@@ -78,20 +81,6 @@ class CommonsClipSearchActivity : Activity() {
         searchButton = Button(this).apply { text = "ИСКАТЬ ВЕЗДЕ"; isAllCaps = false }
         searchButton.setOnClickListener { searchEverywhere() }
         root.addView(searchButton, params())
-        root.addView(TextView(this).apply {
-            text = "СКОЛЬКО РОЛИКОВ СКАЧАТЬ?"
-            textSize = 13f; setTextColor(Color.rgb(133, 184, 255))
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }, params())
-        quantity = Spinner(this).apply {
-            adapter = ArrayAdapter(this@CommonsClipSearchActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("1 ролик", "2 ролика", "3 ролика", "4 ролика", "5 роликов", "6 роликов"))
-            setSelection(2)
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            setBackgroundColor(Color.rgb(232, 238, 248))
-        }
-        root.addView(quantity, params())
         status = TextView(this).apply {
             setTextColor(Color.rgb(174, 205, 255)); textSize = 13f
             text = "Один запрос — поиск по YouTube, TikTok, VK, Rutube, Дзену и другим сайтам."
@@ -149,7 +138,7 @@ class CommonsClipSearchActivity : Activity() {
                 clips.clear()
                 clips.addAll(foundClips.distinctBy { it.url })
                 selected.clear()
-                foundClips.indices.take(requestedCount()).forEach { selected.add(it) }
+                if (intent.getBooleanExtra("auto_download", false)) foundClips.indices.take(3).forEach { selected.add(it) }
                 renderResults()
                 progressText.text = "Готово к загрузке. Выбери ролики ниже."
                 status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Отмечено: " + minOf(clips.size, requestedCount()) + "."
@@ -297,96 +286,43 @@ class CommonsClipSearchActivity : Activity() {
         } }
     }
 
-    private fun requestedCount(): Int = if (::quantity.isInitialized) quantity.selectedItemPosition + 1 else 3
-
     private fun downloadSelected() {
         if (downloading) return
-        if (selected.isEmpty()) { status.text = "Сначала выбери видео с разрешённой лицензией."; return }
+        if (selected.isEmpty()) { status.text = "Сначала отметь видео для загрузки."; return }
         val chosen = selected.map { clips[it] }
+        val json = org.json.JSONArray()
+        chosen.forEach { clip ->
+            json.put(org.json.JSONObject().apply {
+                put("title", clip.title)
+                put("url", clip.url)
+                put("page", clip.page)
+                put("license", clip.license)
+                put("author", clip.author)
+                put("size", clip.size)
+                put("source", clip.source)
+            })
+        }
+        val width = intent.getIntExtra("video_width", 720)
+        val height = intent.getIntExtra("video_height", 1280)
+        val data = Data.Builder()
+            .putString(ClipPipelineWorker.KEY_CLIPS, json.toString())
+            .putInt(ClipPipelineWorker.KEY_WIDTH, width)
+            .putInt(ClipPipelineWorker.KEY_HEIGHT, height)
+            .build()
+        val request = OneTimeWorkRequestBuilder<ClipPipelineWorker>()
+            .setInputData(data)
+            .addTag("shorts_clip_pipeline")
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            "shorts_clip_pipeline", ExistingWorkPolicy.REPLACE, request
+        )
         downloading = true
         downloadButton.isEnabled = false
         searchButton.isEnabled = false
-        progressBar.progress = 0
-        progressText.text = "Подготовка загрузки…"
-        status.text = "Загружаю ${chosen.size} выбранных роликов"
-        worker.execute {
-            val paths = ArrayList<String>()
-            val attribution = StringBuilder()
-            try {
-                chosen.forEachIndexed { index, clip ->
-                    ui.post {
-                        progressText.text = "Файл ${index + 1} из ${chosen.size}: ${clip.title}"
-                        progressBar.progress = (index * 100 / chosen.size)
-                        status.text = "Подключаюсь к источнику…"
-                    }
-                    val connection = (URL(clip.url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 20000
-                        readTimeout = 45000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "ShortsCutterAI/1.3")
-                        setRequestProperty("Accept", "video/mp4, video/webm, application/octet-stream, */*")
-                    }
-                    val ext = if (clip.url.substringBefore('?').endsWith(".webm", true)) ".webm" else ".mp4"
-                    val file = File(cacheDir, "web_clip_" + System.currentTimeMillis() + "_" + index + ext)
-                    try {
-                        val code = connection.responseCode
-                        if (code !in 200..299) error("HTTP $code")
-                        val contentType = connection.contentType.orEmpty().lowercase()
-                        if (contentType.contains("text/html") || contentType.contains("application/json")) error("Сервер вернул страницу вместо видео")
-                        val expected = connection.contentLengthLong
-                        if (expected > 150L * 1024L * 1024L) error("Файл больше лимита 150 МБ")
-                        var received = 0L
-                        connection.inputStream.use { input ->
-                            FileOutputStream(file).use { output ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    val count = input.read(buffer)
-                                    if (count < 0) break
-                                    output.write(buffer, 0, count)
-                                    received += count
-                                    val filePercent = if (expected > 0) (received * 100 / expected).toInt().coerceIn(0,100) else -1
-                                    val totalPercent = ((index * 100) + if (filePercent >= 0) filePercent else 0) / chosen.size
-                                    ui.post {
-                                        progressBar.progress = totalPercent
-                                        val current = "%.1f".format(received / 1024.0 / 1024.0)
-                                        progressText.text = "Файл ${index + 1}/${chosen.size}: $current МБ" +
-                                            if (expected > 0) " / " + "%.1f".format(expected / 1024.0 / 1024.0) + " МБ ($filePercent%)" else " (размер неизвестен)"
-                                    }
-                                }
-                            }
-                        }
-                        if (received < 1024L) error("Получен пустой или слишком маленький файл")
-                        if (expected > 0 && received != expected) error("Загрузка оборвалась: получено $received из $expected байт")
-                        paths.add(file.absolutePath)
-                        attribution.append(clip.title).append("\nАвтор: ").append(clip.author)
-                            .append("\nЛицензия: ").append(clip.license).append("\nИсточник: ").append(clip.page).append("\n\n")
-                    } catch (e: Exception) {
-                        file.delete()
-                        throw IllegalStateException("${clip.title}: ${e.message ?: "ошибка скачивания"}", e)
-                    } finally {
-                        connection.disconnect()
-                    }
-                }
-                File(cacheDir, "clip_attribution.txt").writeText(attribution.toString())
-                ui.post {
-                    progressBar.progress = 100
-                    progressText.text = "Загружено успешно: ${paths.size} из ${chosen.size}"
-                    status.text = "Все ролики загружены. Передаю их в редактор…"
-                    setResult(Activity.RESULT_OK, Intent().putStringArrayListExtra("clip_paths", paths)
-                        .putExtra("auto_render", intent.getBooleanExtra("auto_render", false)))
-                    finish()
-                }
-            } catch (e: Exception) {
-                paths.forEach { File(it).delete() }
-                ui.post {
-                    progressText.text = "Загрузка не завершена"
-                    status.text = "Не удалось скачать: ${e.message ?: "ошибка сети"}. Попробуй другой файл или источник."
-                    downloading = false
-                    searchButton.isEnabled = true
-                    downloadButton.isEnabled = selected.isNotEmpty()
-                }
-            }
-        }
+        progressText.text = "Фоновая загрузка запущена"
+        status.text = "Загружаю и собираю выбранные ролики в фоне. Можно перейти на другой экран или свернуть приложение — следи за уведомлением."
+        setResult(Activity.RESULT_OK, Intent().putExtra("background_work", true))
+        finish()
     }
 
     private fun cleanMeta(value: String): String =
