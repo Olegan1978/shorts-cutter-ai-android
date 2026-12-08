@@ -119,42 +119,75 @@ class CommonsClipSearchActivity : Activity() {
         progressText.text = "Поиск источников…"
         status.text = "Готовлю поиск по видеоплощадкам…"
         list.removeAllViews()
-        worker.execute {
-            val encoded = URLEncoder.encode(term, "UTF-8")
-            val foundWeb = sources.map { (name, baseUrl) ->
-                WebResult(name, baseUrl + encoded, name)
-            }
-            var clipError: String? = null
-            val found = mutableListOf<Clip>()
-            try { found.addAll(searchCommons(term)) } catch (e: Exception) { clipError = "Wikimedia Commons: " + (e.message ?: "ошибка") }
-            try { found.addAll(searchInternetArchive(term)) } catch (e: Exception) {
-                clipError = (clipError?.plus("; ") ?: "") + "Internet Archive: " + (e.message ?: "ошибка")
-            }
-            val foundClips = found.distinctBy { it.url }
-                .sortedWith(compareByDescending<Clip> { relevanceScore(term, it.title) }.thenByDescending { it.size })
-                .take(40)
-            runOnUiThread {
-                
-                clips.clear()
-                clips.addAll(foundClips.distinctBy { it.url })
-                selected.clear()
-                if (intent.getBooleanExtra("auto_download", false)) foundClips.indices.take(3).forEach { selected.add(it) }
-                renderResults()
-                progressText.text = "Готово к загрузке. Выбери ролики ниже."
-                status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Отмечено: " + selected.size + "."
-                if (clipError != null) status.append(" Один из каталогов временно недоступен.")
-                searchButton.isEnabled = true
-                if (intent.getBooleanExtra("auto_download", false)) {
-                    if (clips.isNotEmpty()) {
-                        progressText.text = "Автоматический режим: начинаю загрузку лучших совпадений…"
-                        downloadSelected()
-                    } else {
-                        progressText.text = "Автоматическая сборка остановлена: нет подходящих файлов."
+
+        try {
+            worker.execute {
+                try {
+                    val found = mutableListOf<Clip>()
+                    var clipError: String? = null
+
+                    // Каталоги с прямыми файлами ищутся независимо: сбой одного источника
+                    // не должен закрывать экран поиска или мешать второму.
+                    try { found.addAll(searchCommons(term)) }
+                    catch (e: Exception) { clipError = "Wikimedia Commons: " + (e.message ?: "ошибка") }
+
+                    try { found.addAll(searchInternetArchive(term)) }
+                    catch (e: Exception) {
+                        clipError = (clipError?.plus("; ") ?: "") + "Internet Archive: " + (e.message ?: "ошибка")
                     }
-                } else if (clips.isNotEmpty()) {
-                    status.append(" Нажми «СКАЧАТЬ ВЫБРАННЫЕ» или измени выбор.")
+
+                    val foundClips = found.distinctBy { it.url }
+                        .sortedWith(compareByDescending<Clip> { relevanceScore(term, it.title) }.thenByDescending { it.size })
+                        .take(40)
+
+                    ui.post {
+                        if (isFinishing || isDestroyed) return@post
+                        try {
+                            clips.clear()
+                            clips.addAll(foundClips)
+                            selected.clear()
+                            if (intent.getBooleanExtra("auto_download", false)) {
+                                foundClips.indices.take(3).forEach { selected.add(it) }
+                            }
+                            renderResults()
+                            progressText.text = "Готово к загрузке. Выбери ролики ниже."
+                            status.text = if (clips.isEmpty())
+                                "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку."
+                            else "Найдено видеофайлов: ${clips.size}. Отмечено: ${selected.size}."
+                            if (clipError != null) status.append(" Один из каталогов временно недоступен.")
+                            searchButton.isEnabled = true
+
+                            if (intent.getBooleanExtra("auto_download", false)) {
+                                if (clips.isNotEmpty()) {
+                                    progressText.text = "Автоматический режим: начинаю загрузку лучших совпадений…"
+                                    downloadSelected()
+                                } else {
+                                    progressText.text = "Автоматическая сборка остановлена: нет подходящих файлов."
+                                }
+                            } else if (clips.isNotEmpty()) {
+                                status.append(" Нажми «СКАЧАТЬ ВЫБРАННЫЕ» или измени выбор.")
+                            }
+                        } catch (e: Exception) {
+                            searchButton.isEnabled = true
+                            downloadButton.isEnabled = false
+                            status.text = "Не удалось показать результаты поиска: ${e.message ?: e.javaClass.simpleName}"
+                            progressText.text = "Поиск завершён с ошибкой отображения. Попробуй ещё раз."
+                        }
+                    }
+                } catch (e: Exception) {
+                    ui.post {
+                        if (isFinishing || isDestroyed) return@post
+                        searchButton.isEnabled = true
+                        downloadButton.isEnabled = false
+                        status.text = "Ошибка поиска: ${e.message ?: e.javaClass.simpleName}"
+                        progressText.text = "Поиск не завершён. Проверь интернет и повтори запрос."
+                    }
                 }
             }
+        } catch (e: Exception) {
+            searchButton.isEnabled = true
+            status.text = "Не удалось запустить поиск: ${e.message ?: e.javaClass.simpleName}"
+            progressText.text = "Попробуй повторить поиск."
         }
     }
 
