@@ -5,21 +5,28 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/**
- * Small local JSON store. Keeps user projects on the phone and requires no account,
- * network connection, subscription, or third-party database.
- */
+/** Offline JSON storage for editable projects and character profiles. */
 class EngineProjectStore(context: Context) {
     private val directory = File(context.filesDir, "video_engine_projects").apply { mkdirs() }
 
     fun save(project: VideoProject) {
-        val errors = project.validate()
+        val errors = project.validate(requireScenes = false)
         require(errors.isEmpty()) { errors.joinToString("; ") }
         val file = File(directory, "${project.id}.json")
         val temporary = File(directory, "${project.id}.json.tmp")
+        val backup = File(directory, "${project.id}.json.bak")
         temporary.writeText(encode(project).toString(2), Charsets.UTF_8)
-        if (file.exists() && !file.delete()) error("Не удалось заменить файл проекта")
-        if (!temporary.renameTo(file)) error("Не удалось сохранить проект")
+        if (backup.exists()) backup.delete()
+        if (file.exists() && !file.renameTo(backup)) {
+            temporary.delete()
+            error("Не удалось подготовить замену файла проекта")
+        }
+        if (!temporary.renameTo(file)) {
+            if (backup.exists()) backup.renameTo(file)
+            temporary.delete()
+            error("Не удалось сохранить проект")
+        }
+        backup.delete()
     }
 
     fun load(projectId: String): VideoProject? {
@@ -48,6 +55,15 @@ class EngineProjectStore(context: Context) {
         File(directory, "${projectId}.json").let { !it.exists() || it.delete() }
 
     private fun encode(project: VideoProject): JSONObject {
+        val characters = JSONArray()
+        project.characters.forEach { character ->
+            characters.put(JSONObject()
+                .put("id", character.id)
+                .put("name", character.name)
+                .put("visualDescription", character.visualDescription)
+                .put("referenceImageUri", character.referenceImageUri)
+                .put("voiceId", character.voiceId))
+        }
         val scenes = JSONArray()
         project.scenes.forEach { scene ->
             val dialogue = JSONArray()
@@ -79,10 +95,22 @@ class EngineProjectStore(context: Context) {
             .put("resolution", project.resolution.name)
             .put("fps", project.fps)
             .put("createdAtEpochMs", project.createdAtEpochMs)
+            .put("characters", characters)
             .put("scenes", scenes)
     }
 
     private fun decode(json: JSONObject): VideoProject {
+        val characterJson = json.optJSONArray("characters") ?: JSONArray()
+        val characters = (0 until characterJson.length()).map { index ->
+            val item = characterJson.getJSONObject(index)
+            CharacterProfile(
+                id = item.optString("id"),
+                name = item.optString("name"),
+                visualDescription = item.optString("visualDescription"),
+                referenceImageUri = item.optString("referenceImageUri").takeUnless { it.isBlank() || it == "null" },
+                voiceId = item.optString("voiceId").takeUnless { it.isBlank() || it == "null" }
+            )
+        }
         val scenesJson = json.optJSONArray("scenes") ?: JSONArray()
         val scenes = (0 until scenesJson.length()).map { index ->
             val item = scenesJson.getJSONObject(index)
@@ -91,13 +119,13 @@ class EngineProjectStore(context: Context) {
                 val line = linesJson.getJSONObject(lineIndex)
                 DialogueLine(
                     id = line.optString("id"),
-                    characterId = line.optString("characterId").takeIf { it.isNotBlank() && it != "null" },
+                    characterId = line.optString("characterId").takeUnless { it.isBlank() || it == "null" },
                     text = line.optString("text"),
                     emotion = enumValue(line.optString("emotion"), VoiceEmotion.NEUTRAL),
                     startOffsetMs = line.optLong("startOffsetMs", 0L)
                 )
             }
-            val characterJson = item.optJSONArray("characterIds") ?: JSONArray()
+            val idsJson = item.optJSONArray("characterIds") ?: JSONArray()
             VideoScene(
                 id = item.optString("id"),
                 order = item.optInt("order", index),
@@ -105,10 +133,10 @@ class EngineProjectStore(context: Context) {
                 durationMs = item.optLong("durationMs", 4_000L),
                 shot = enumValue(item.optString("shot"), ShotType.MEDIUM),
                 cameraMotion = enumValue(item.optString("cameraMotion"), CameraMotion.STATIC),
-                characterIds = (0 until characterJson.length()).map { characterJson.optString(it) },
+                characterIds = (0 until idsJson.length()).map { idsJson.optString(it) },
                 dialogue = lines,
-                visualAssetUri = item.optString("visualAssetUri").takeIf { it.isNotBlank() && it != "null" },
-                generatedVideoUri = item.optString("generatedVideoUri").takeIf { it.isNotBlank() && it != "null" }
+                visualAssetUri = item.optString("visualAssetUri").takeUnless { it.isBlank() || it == "null" },
+                generatedVideoUri = item.optString("generatedVideoUri").takeUnless { it.isBlank() || it == "null" }
             )
         }
         return VideoProject(
@@ -118,6 +146,7 @@ class EngineProjectStore(context: Context) {
             aspectRatio = enumValue(json.optString("aspectRatio"), AspectRatio.VERTICAL_9_16),
             resolution = enumValue(json.optString("resolution"), VideoResolution.P720),
             fps = json.optInt("fps", 30),
+            characters = characters,
             scenes = scenes,
             createdAtEpochMs = json.optLong("createdAtEpochMs", 0L)
         )
