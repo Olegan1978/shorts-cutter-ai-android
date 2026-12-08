@@ -40,6 +40,8 @@ class CommonsClipSearchActivity : Activity() {
     private lateinit var downloadButton: Button
     private lateinit var progressText: TextView
     private lateinit var progressBar: ProgressBar
+    private lateinit var apiKeyButton: Button
+    private lateinit var qualitySpinner: Spinner
     private val ui = Handler(Looper.getMainLooper())
     @Volatile private var downloading = false
 
@@ -78,28 +80,27 @@ class CommonsClipSearchActivity : Activity() {
             setBackgroundColor(Color.rgb(31, 42, 61))
         }
         root.addView(query, params())
-        searchButton = Button(this).apply { text = "ИСКАТЬ ВЕЗДЕ"; isAllCaps = false }
+        root.addView(TextView(this).apply {
+            text = "КАЧЕСТВО ВИДЕО"
+            textSize = 13f; setTextColor(Color.LTGRAY); setPadding(dp(4), dp(10), dp(4), dp(2))
+        }, params())
+        qualitySpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@CommonsClipSearchActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Автоматически — 720p", "360p", "480p", "720p", "1080p", "Максимальное"))
+        }
+        root.addView(qualitySpinner, params())
+        apiKeyButton = Button(this).apply {
+            text = if (savedPixabayKey().isBlank()) "Подключить поиск Pixabay (нужен API-ключ)" else "Pixabay подключён • изменить ключ"
+            isAllCaps = false
+            setOnClickListener { showPixabayKeyDialog() }
+        }
+        root.addView(apiKeyButton, params())
+        searchButton = Button(this).apply { text = "ИСКАТЬ В ПОДКЛЮЧЁННЫХ ИСТОЧНИКАХ"; isAllCaps = false }
         searchButton.setOnClickListener { searchEverywhere() }
         root.addView(searchButton, params())
-        root.addView(TextView(this).apply {
-            text = "ПОИСК НА ВИДЕОПЛОЩАДКАХ"
-            textSize = 13f; setTextColor(Color.rgb(133, 184, 255))
-            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
-        }, params())
-        sources.forEach { (name, base) ->
-            val platformButton = Button(this).apply {
-                text = "Открыть поиск: $name"
-                isAllCaps = false
-                setOnClickListener {
-                    val term = URLEncoder.encode(query.text.toString().trim(), "UTF-8")
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(base + term)))
-                }
-            }
-            root.addView(platformButton, params())
-        }
         status = TextView(this).apply {
             setTextColor(Color.rgb(174, 205, 255)); textSize = 13f
-            text = "Ищи прямые файлы и открывай поиск на популярных видеоплощадках."
+            text = "Поиск по подключённым видеокаталогам. Подключи Pixabay API, чтобы получать ролики прямо здесь."
             gravity = Gravity.CENTER
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
@@ -133,7 +134,7 @@ class CommonsClipSearchActivity : Activity() {
         downloadButton.isEnabled = false
         progressBar.progress = 0
         progressText.text = "Поиск источников…"
-        status.text = "Готовлю поиск по видеоплощадкам…"
+        status.text = "Ищу в подключённых видеокаталогах…"
         list.removeAllViews()
 
         try {
@@ -141,6 +142,12 @@ class CommonsClipSearchActivity : Activity() {
                 try {
                     val found = mutableListOf<Clip>()
                     var clipError: String? = null
+
+                    val key = savedPixabayKey()
+                    if (key.isNotBlank()) {
+                        try { found.addAll(searchPixabay(term, key)) }
+                        catch (e: Exception) { clipError = "Pixabay: " + (e.message ?: "ошибка") }
+                    }
 
                     // Каталоги с прямыми файлами ищутся независимо: сбой одного источника
                     // не должен закрывать экран поиска или мешать второму.
@@ -167,7 +174,7 @@ class CommonsClipSearchActivity : Activity() {
                             renderResults()
                             progressText.text = "Готово к загрузке. Выбери ролики ниже."
                             status.text = if (clips.isEmpty())
-                                "Прямые видеофайлы не найдены. Попробуй другой запрос или открой поиск на площадках выше."
+                                "Видео не найдены. Подключи Pixabay API или попробуй другой запрос."
                             else "Найдено видеофайлов: ${clips.size}. Отмечено: ${selected.size}."
                             if (clipError != null) status.append(" Один из каталогов временно недоступен.")
                             searchButton.isEnabled = true
@@ -197,6 +204,91 @@ class CommonsClipSearchActivity : Activity() {
             status.text = "Не удалось запустить поиск: ${e.message ?: e.javaClass.simpleName}"
             progressText.text = "Попробуй повторить поиск."
         }
+    }
+
+    private fun savedPixabayKey(): String =
+        getSharedPreferences("video_sources", MODE_PRIVATE).getString("pixabay_api_key", "")?.trim().orEmpty()
+
+    private fun showPixabayKeyDialog() {
+        val field = EditText(this).apply {
+            hint = "Вставь личный Pixabay API key"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(savedPixabayKey())
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Подключение Pixabay")
+            .setMessage("Получить ключ можно в личном кабинете Pixabay → API. Ключ хранится только на этом телефоне. Не публикуй его в GitHub.")
+            .setView(field)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val key = field.text.toString().trim()
+                if (key.isBlank()) {
+                    getSharedPreferences("video_sources", MODE_PRIVATE).edit().remove("pixabay_api_key").apply()
+                    apiKeyButton.text = "Подключить поиск Pixabay (нужен API-ключ)"
+                } else {
+                    getSharedPreferences("video_sources", MODE_PRIVATE).edit().putString("pixabay_api_key", key).apply()
+                    apiKeyButton.text = "Pixabay подключён • изменить ключ"
+                    Toast.makeText(this, "Ключ сохранён на телефоне", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun searchPixabay(term: String, key: String): List<Clip> {
+        val params = "key=" + URLEncoder.encode(key, "UTF-8") +
+            "&q=" + URLEncoder.encode(term.take(100), "UTF-8") +
+            "&lang=ru&safesearch=true&per_page=40&order=popular"
+        val body = getText("https://pixabay.com/api/videos/?$params")
+        val root = JSONObject(body)
+        val hits = root.optJSONArray("hits") ?: return emptyList()
+        val wanted = when (qualitySpinner.selectedItemPosition) {
+            1 -> 360
+            2 -> 480
+            3 -> 720
+            4 -> 1080
+            else -> 720
+        }
+        val qualityOrder = when (qualitySpinner.selectedItemPosition) {
+            5 -> listOf("large", "medium", "small", "tiny")
+            1, 2 -> listOf("tiny", "small", "medium", "large")
+            4 -> listOf("large", "medium", "small", "tiny")
+            else -> listOf("medium", "large", "small", "tiny")
+        }
+        val result = mutableListOf<Clip>()
+        for (i in 0 until hits.length()) {
+            val hit = hits.optJSONObject(i) ?: continue
+            val variants = hit.optJSONObject("videos") ?: continue
+            var chosen: JSONObject? = null
+            for (name in qualityOrder) {
+                val v = variants.optJSONObject(name) ?: continue
+                val url = v.optString("url")
+                if (url.startsWith("https://") && v.optLong("size", 0L) > 0L) {
+                    if (chosen == null) chosen = v
+                    if (qualitySpinner.selectedItemPosition == 5 ||
+                        (v.optInt("height", 0) >= wanted && wanted > 0) ||
+                        (qualitySpinner.selectedItemPosition in 1..2 && v.optInt("height", 0) <= wanted)) {
+                        chosen = v
+                        break
+                    }
+                }
+            }
+            val v = chosen ?: continue
+            val mediaUrl = v.optString("url")
+            if (!mediaUrl.startsWith("https://")) continue
+            result.add(Clip(
+                title = hit.optString("tags", "Pixabay video"),
+                url = mediaUrl,
+                page = hit.optString("pageURL", "https://pixabay.com/videos/"),
+                license = "Pixabay Content License",
+                author = hit.optString("user", "Pixabay contributor"),
+                size = v.optLong("size", 0L),
+                source = "Pixabay",
+                width = v.optInt("width", 0),
+                height = v.optInt("height", 0)
+            ))
+        }
+        return result
     }
 
     private fun searchCommons(term: String): List<Clip> {
@@ -355,9 +447,7 @@ class CommonsClipSearchActivity : Activity() {
             .setInputData(data)
             .addTag("shorts_clip_pipeline")
             .build()
-        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
-            "shorts_clip_pipeline", ExistingWorkPolicy.REPLACE, request
-        )
+        WorkManager.getInstance(applicationContext).enqueue(request)
         downloading = true
         downloadButton.isEnabled = false
         searchButton.isEnabled = false
