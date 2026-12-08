@@ -11,6 +11,9 @@
         android:usesCleartextTraffic="false">
 
         <activity
+            android:name=".VideoGeneratorActivity"
+            android:exported="false" />
+        <activity
             android:name=".TrendRadarActivity"
             android:exported="false" />
         <activity
