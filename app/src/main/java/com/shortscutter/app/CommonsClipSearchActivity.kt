@@ -27,7 +27,7 @@ import androidx.work.WorkManager
  * direct public video files are offered for download; platform searches open in their official pages.
  */
 class CommonsClipSearchActivity : Activity() {
-    data class Clip(val title: String, val url: String, val page: String, val license: String, val author: String, val size: Long, val source: String = "Wikimedia Commons")
+    data class Clip(val title: String, val url: String, val page: String, val license: String, val author: String, val size: Long, val source: String = "Wikimedia Commons", val width: Int = 0, val height: Int = 0)
     data class WebResult(val title: String, val url: String, val source: String, val snippet: String = "")
     private val worker = Executors.newSingleThreadExecutor()
     private val clips = mutableListOf<Clip>()
@@ -152,7 +152,9 @@ class CommonsClipSearchActivity : Activity() {
                         clipError = (clipError?.plus("; ") ?: "") + "Internet Archive: " + (e.message ?: "ошибка")
                     }
 
+                    val aspect = intent.getStringExtra("aspect_filter") ?: "any"
                     val foundClips = found.distinctBy { it.url }
+                        .filter { clip -> aspect == "any" || matchesAspect(clip.width, clip.height, aspect) }
                         .sortedWith(compareByDescending<Clip> { relevanceScore(term, it.title) }.thenByDescending { it.size })
                         .take(40)
 
@@ -223,7 +225,7 @@ class CommonsClipSearchActivity : Activity() {
             val pageTitle = page.optString("title")
             val title = pageTitle.removePrefix("File:")
             val pageUrl = "https://commons.wikimedia.org/wiki/" + pageTitle.replace(' ', '_')
-            found.add(Clip(title, mediaUrl, pageUrl, license, author, size))
+            found.add(Clip(title, mediaUrl, pageUrl, license, author, size, "Wikimedia Commons", info.optInt("width", 0), info.optInt("height", 0)))
         }
         return found
     }
@@ -252,7 +254,7 @@ class CommonsClipSearchActivity : Activity() {
                 val encoded = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
                 val direct = "https://archive.org/download/" + id + "/" + encoded
                 found.add(Clip(doc.optString("title", id), direct, "https://archive.org/details/" + id,
-                    license, meta.optString("creator", "Автор не указан"), size, "Internet Archive"))
+                    license, meta.optString("creator", "Автор не указан"), size, "Internet Archive", file.optString("width").toIntOrNull() ?: 0, file.optString("height").toIntOrNull() ?: 0))
                 break
             }
         }
@@ -307,6 +309,13 @@ class CommonsClipSearchActivity : Activity() {
             setTypeface(null, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, dp(8))
         }, params())
+    }
+
+    private fun matchesAspect(width: Int, height: Int, aspect: String): Boolean {
+        if (width <= 0 || height <= 0) return false
+        val ratio = width.toDouble() / height.toDouble()
+        val target = when (aspect) { "9:16" -> 9.0 / 16.0; "16:9" -> 16.0 / 9.0; "1:1" -> 1.0; else -> return true }
+        return kotlin.math.abs(ratio - target) <= target * 0.12
     }
 
     private fun relevanceScore(term: String, title: String): Int {
