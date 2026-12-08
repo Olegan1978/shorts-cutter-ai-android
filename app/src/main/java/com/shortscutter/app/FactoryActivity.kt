@@ -99,7 +99,7 @@ class FactoryActivity : Activity() {
                 }
                 if (addVoice) {
                     runOnUiThread { status.text = "Создаю русскую озвучку и добавляю её в видео…" }
-                    NativeSpeechNarrator(this).addRussianVoice(output, makeNarration(text))
+                    NativeSpeechNarrator(this).addRussianVoice(output, makeNarration(text, seconds))
                 }
                 val saved = saveToGallery(output)
                 output.delete()
@@ -117,15 +117,15 @@ class FactoryActivity : Activity() {
     }
 
 
-    private fun makeNarration(prompt: String): String {
+    private fun makeNarration(prompt: String, seconds: Int): String {
         val topic = Regex("«([^»]+)»").find(prompt)?.groupValues?.get(1)
             ?: prompt.lines().firstOrNull { it.isNotBlank() }?.take(180)
             ?: "Новая история"
-        val contextLine = Regex("Текст для понимания темы:\\s*([^\\n]+)").find(prompt)?.groupValues?.get(1)?.take(260)
+        val contextLine = Regex("Текст для понимания темы:\\s*([^\\n]+)").find(prompt)?.groupValues?.get(1)?.take((seconds * 5).coerceIn(40, 260))
         return buildString {
             append("Сегодня наша история о теме: ").append(topic).append(". ")
             if (!contextLine.isNullOrBlank()) append(contextLine).append(". ")
-            append("В этой истории важно не только то, что произошло, но и почему это произошло. Дослушай до конца — самое интересное впереди.")
+            if (seconds >= 20) append("В этой истории важно не только то, что произошло, но и почему это произошло. Дослушай до конца — самое интересное впереди.")
         }
     }
 
