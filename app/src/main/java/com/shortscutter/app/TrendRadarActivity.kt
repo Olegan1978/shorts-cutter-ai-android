@@ -61,14 +61,14 @@ class TrendRadarActivity : Activity() {
         val regionIndex = region.selectedItemPosition
         val code = when (regionIndex) { 2 -> "NL"; 3 -> "US"; 4 -> "GB"; 5 -> "DE"; 6 -> "IN"; 7 -> "JP"; else -> "RU" }
         val world = regionIndex == 1
-        status.text = "Ищу \${category.selectedItem}…"
+        status.text = "Ищу ${category.selectedItem}…"
         results.removeAllViews()
         worker.execute {
             try {
                 val feeds = when (categoryIndex) {
-                    1 -> listOf("https://news.google.com/rss?hl=ru&gl=\$code&ceid=\$code:ru")
+                    1 -> listOf("https://news.google.com/rss?hl=ru&gl=$code&ceid=$code:ru")
                     2 -> listOf(googleNewsSearch("необычные реальные истории"), googleNewsSearch("загадочные истории людей"), googleNewsSearch("удивительные истории из жизни"))
-                    else -> listOf("https://trends.google.com/trending/rss?geo=\$code")
+                    else -> listOf("https://trends.google.com/trending/rss?geo=$code")
                 }
                 val all = feeds.flatMap { parseFeed(download(it), if (categoryIndex == 0) "Google Trends" else "Google News") }.distinctBy { it.original.lowercase() }.take(30)
                 val translated = all.map { item ->
@@ -78,17 +78,17 @@ class TrendRadarActivity : Activity() {
                 runOnUiThread {
                     if (translated.isEmpty()) status.text = "Ничего не найдено. Попробуй обновить позже."
                     else {
-                        status.text = "Найдено тем: \${translated.size}. Заголовки показаны на русском."
+                        status.text = "Найдено тем: ${translated.size}. Заголовки показаны на русском."
                         translated.forEachIndexed { index, trend -> addTrendCard(index + 1, trend) }
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Не удалось загрузить: \${e.message ?: "ошибка сети"}. Проверь интернет." }
+                runOnUiThread { status.text = "Не удалось загрузить: ${e.message ?: "ошибка сети"}. Проверь интернет." }
             }
         }
     }
 
-    private fun googleNewsSearch(query: String) = "https://news.google.com/rss/search?q=\${URLEncoder.encode(query, "UTF-8")}&hl=ru&gl=RU&ceid=RU:ru"
+    private fun googleNewsSearch(query: String) = "https://news.google.com/rss/search?q=${URLEncoder.encode(query, "UTF-8")}&hl=ru&gl=RU&ceid=RU:ru"
 
     private fun download(address: String): String {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
@@ -96,7 +96,7 @@ class TrendRadarActivity : Activity() {
             setRequestProperty("User-Agent", "Mozilla/5.0 AIShortsStudio/2.0")
         }
         return try {
-            if (connection.responseCode !in 200..299) error("HTTP \${connection.responseCode}")
+            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
             connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally { connection.disconnect() }
     }
@@ -129,10 +129,10 @@ class TrendRadarActivity : Activity() {
     }
 
     private fun translateToRussian(value: String): String = try {
-        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=\${URLEncoder.encode(value, "UTF-8")}"
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q=${URLEncoder.encode(value, "UTF-8")}"
         val raw = download(url)
         Regex("""\["((?:[^"\\]|\\.)*)",""").find(raw)?.groupValues?.get(1)?.let {
-            org.json.JSONTokener("\\"\$it\\"").nextValue().toString()
+            org.json.JSONTokener("\\"$it\\"").nextValue().toString()
         } ?: value
     } catch (_: Exception) { value }
 
@@ -141,20 +141,20 @@ class TrendRadarActivity : Activity() {
 
     private fun addTrendCard(number: Int, trend: Trend) {
         val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(10), dp(13), dp(10)); setBackgroundColor(panel) }
-        card.addView(label("\$number. \${trend.title}", 17f, Color.WHITE, true))
-        if (trend.original != trend.title) card.addView(label("Оригинал: \${trend.original}", 11f, Color.LTGRAY))
-        if (trend.traffic.isNotBlank()) card.addView(label("Популярность поиска: \${trend.traffic}", 12f, Color.rgb(174, 205, 255)))
-        if (trend.published.isNotBlank()) card.addView(label("Дата: \${trend.published}", 11f, Color.LTGRAY))
+        card.addView(label("$number. ${trend.title}", 17f, Color.WHITE, true))
+        if (trend.original != trend.title) card.addView(label("Оригинал: ${trend.original}", 11f, Color.LTGRAY))
+        if (trend.traffic.isNotBlank()) card.addView(label("Популярность поиска: ${trend.traffic}", 12f, Color.rgb(174, 205, 255)))
+        if (trend.published.isNotBlank()) card.addView(label("Дата: ${trend.published}", 11f, Color.LTGRAY))
         if (trend.description.isNotBlank()) card.addView(label(trend.description.take(420), 13f, Color.rgb(220, 228, 242)))
-        card.addView(label("Источник: \${trend.source}", 10f, Color.GRAY))
+        card.addView(label("Источник: ${trend.source}", 10f, Color.GRAY))
         val idea = button("СОЗДАТЬ УНИКАЛЬНОЕ ВИДЕО ПО ТЕМЕ")
         idea.setOnClickListener {
-            val prompt = """Создай оригинальную короткую историю на русском языке по теме: «\${trend.title}».
+            val prompt = """Создай оригинальную короткую историю на русском языке по теме: «${trend.title}».
 Не копируй новостную статью и чужие ролики. Придумай собственный сценарий с конкретными сценами:
 1) сильный визуальный крючок в первые секунды;
 2) развитие истории с новыми действиями и сменой планов;
 3) неожиданный поворот или полезный вывод в финале.
-Текст для понимания темы: \${trend.description.take(700)}
+Текст для понимания темы: ${trend.description.take(700)}
 Каждая сцена должна визуально отличаться от предыдущей. Используй тему как сюжет, а не как повторяющуюся надпись."""
             startActivity(Intent(this, FactoryActivity::class.java).putExtra("trend_idea", prompt).putExtra("trend_title", trend.title))
         }
