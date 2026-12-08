@@ -149,7 +149,8 @@ class VideoGeneratorActivity : Activity() {
         return JSONObject(response)
     }
 
-    private fun findOutputUrl(value: Any?): String? = when (value) {
+    private fun findOutputUrl(value: Any?): String? {
+        return when (value) {
         is String -> value.takeIf { it.startsWith("https://") }
         is org.json.JSONArray -> {
             for (i in 0 until value.length()) { val found = findOutputUrl(value.opt(i)); if (found != null) return found }
@@ -161,6 +162,7 @@ class VideoGeneratorActivity : Activity() {
             null
         }
         else -> null
+        }
     }
 
     private fun downloadVideo(videoUrl: String): String {
