@@ -101,24 +101,29 @@ class FactoryActivity : androidx.activity.ComponentActivity() {
     }
 
     private fun observeBackgroundWork() {
-        WorkManager.getInstance(applicationContext)
-            .getWorkInfosForUniqueWorkLiveData("shorts_clip_pipeline")
-            .observe(this) { infos ->
-                val work = infos.firstOrNull() ?: return@observe
-                when (work.state) {
-                    WorkInfo.State.ENQUEUED -> status.text = "Задача ожидает запуска в фоне…"
-                    WorkInfo.State.RUNNING -> {
-                        val message = work.progress.getString("status") ?: "Обработка видео в фоне…"
-                        val percent = work.progress.getInt("progress", 0)
-                        status.text = "$message ($percent%)"
+        // A WorkManager initialization problem must never prevent the studio screen from opening.
+        try {
+            WorkManager.getInstance(applicationContext)
+                .getWorkInfosForUniqueWorkLiveData("shorts_clip_pipeline")
+                .observe(this) { infos ->
+                    val work = infos.firstOrNull() ?: return@observe
+                    when (work.state) {
+                        WorkInfo.State.ENQUEUED -> status.text = "Задача ожидает запуска в фоне…"
+                        WorkInfo.State.RUNNING -> {
+                            val message = work.progress.getString("status") ?: "Обработка видео в фоне…"
+                            val percent = work.progress.getInt("progress", 0)
+                            status.text = "$message ($percent%)"
+                        }
+                        WorkInfo.State.SUCCEEDED -> status.text = "ГОТОВО! Видео сохранено в Movies/AI Video Studio."
+                        WorkInfo.State.FAILED -> status.text = "Ошибка фоновой обработки: " +
+                            (work.outputData.getString("error") ?: "неизвестная ошибка")
+                        WorkInfo.State.CANCELLED -> status.text = "Фоновая обработка отменена."
+                        else -> Unit
                     }
-                    WorkInfo.State.SUCCEEDED -> status.text = "ГОТОВО! Видео сохранено в Movies/AI Video Studio."
-                    WorkInfo.State.FAILED -> status.text = "Ошибка фоновой обработки: " +
-                        (work.outputData.getString("error") ?: "неизвестная ошибка")
-                    WorkInfo.State.CANCELLED -> status.text = "Фоновая обработка отменена."
-                    else -> Unit
                 }
-            }
+        } catch (e: Exception) {
+            status.text = "Студия открыта. Фоновый модуль пока недоступен: ${e.message ?: "ошибка инициализации"}"
+        }
     }
 
     private fun section(value: String) = label(value, 13f, Color.rgb(133, 184, 255), true)
