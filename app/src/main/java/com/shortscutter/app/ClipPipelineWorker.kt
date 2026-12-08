@@ -28,8 +28,7 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
             setForegroundAsync(foreground("Подготовка загрузки…", 0)).get(10, TimeUnit.SECONDS)
             val clips = JSONArray(inputData.getString(KEY_CLIPS) ?: "[]")
             require(clips.length() > 0) { "Не выбраны ролики" }
-            val paths = ArrayList<String>()
-            val credits = StringBuilder()
+            val savedFiles = ArrayList<String>()
             for (i in 0 until clips.length()) {
                 if (isStopped) return Result.failure()
                 val item = clips.getJSONObject(i)
@@ -67,26 +66,17 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
                     }
                     require(received > 1024L) { "Получен пустой видеофайл" }
                     if (expected > 0) require(received == expected) { "Загрузка оборвалась" }
-                    paths.add(file.absolutePath)
-                    credits.append(title).append("\nАвтор: ").append(item.optString("author"))
-                        .append("\nЛицензия: ").append(item.optString("license"))
-                        .append("\nИсточник: ").append(item.optString("page")).append("\n\n")
+                    update("Сохраняю ${i + 1} из ${clips.length()} в галерею…", 70 + (i * 30 / clips.length()))
+                    val saved = saveToGallery(file, title, ext)
+                    savedFiles.add(saved)
+                    file.delete()
                 } finally { connection.disconnect() }
             }
-            File(applicationContext.filesDir, "clip_attribution_${id}.txt").writeText(credits.toString())
-            update("Собираю видео…", 75)
-            val width = inputData.getInt(KEY_WIDTH, 720)
-            val height = inputData.getInt(KEY_HEIGHT, 1280)
-            val output = File(applicationContext.filesDir, "assembled_${id}.mp4")
-            DownloadedClipsRenderer(applicationContext).render(paths, output, width, height)
-            update("Сохраняю видео в галерею…", 95)
-            val saved = saveToGallery(output)
-            output.delete()
-            paths.forEach { File(it).delete() }
+            val summary = savedFiles.joinToString("\n")
             applicationContext.getSharedPreferences("clip_pipeline", Context.MODE_PRIVATE)
-                .edit().putString("last_result", saved).putString("last_state", "Готово: $saved").apply()
-            update("Готово — видео в галерее", 100)
-            Result.success(Data.Builder().putString("saved_location", saved).build())
+                .edit().putString("last_result", summary).putString("last_state", "Скачано файлов: ${savedFiles.size}").apply()
+            update("Готово — скачано файлов: ${savedFiles.size}", 100)
+            Result.success(Data.Builder().putString("saved_location", summary).putInt("saved_count", savedFiles.size).build())
         } catch (e: InterruptedException) {
             Result.failure()
         } catch (e: Exception) {
@@ -97,13 +87,15 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
         }
     }
 
-    private fun saveToGallery(file: File): String {
-        val name = "AI_Studio_${System.currentTimeMillis()}.mp4"
+    private fun saveToGallery(file: File, title: String, extension: String): String {
+        val safeTitle = title.replace(Regex("[^A-Za-zА-Яа-я0-9 _-]"), "").trim().take(55).ifBlank { "Short_video" }
+        val name = "${safeTitle}_${System.currentTimeMillis()}$extension"
+        val mime = if (extension == ".webm") "video/webm" else "video/mp4"
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/AI Video Studio")
+                put(MediaStore.Video.Media.MIME_TYPE, mime)
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Shorts Downloads")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val uri = applicationContext.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
@@ -112,7 +104,7 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
                 applicationContext.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
                     ?: error("Не удалось записать видео")
                 applicationContext.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-                return "Movies/AI Video Studio"
+                return "Movies/Shorts Downloads/$name"
             } catch (e: Exception) {
                 applicationContext.contentResolver.delete(uri, null, null)
                 throw e
@@ -120,7 +112,7 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
         }
         val folder = applicationContext.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: applicationContext.filesDir
         file.copyTo(File(folder, name), overwrite = true)
-        return folder.absolutePath
+        return File(folder, name).absolutePath
     }
 
     private fun update(message: String, progress: Int) {
