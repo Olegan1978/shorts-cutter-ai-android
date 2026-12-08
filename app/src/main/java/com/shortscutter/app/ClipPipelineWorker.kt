@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.content.pm.ServiceInfo
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.work.Data
@@ -21,6 +22,7 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    private var lastProgressUpdateMs = 0L
     override fun doWork(): Result {
         return try {
             setForegroundAsync(foreground("Подготовка загрузки…", 0)).get(10, TimeUnit.SECONDS)
@@ -88,9 +90,10 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
         } catch (e: InterruptedException) {
             Result.failure()
         } catch (e: Exception) {
+            val detail = e.javaClass.simpleName + ": " + (e.message ?: "без описания")
             applicationContext.getSharedPreferences("clip_pipeline", Context.MODE_PRIVATE)
-                .edit().putString("last_state", "Ошибка: ${e.message ?: "неизвестная ошибка"}").apply()
-            Result.failure(Data.Builder().putString("error", e.message ?: "Ошибка обработки").build())
+                .edit().putString("last_state", "Ошибка: " + detail).apply()
+            Result.failure(Data.Builder().putString("error", detail).build())
         }
     }
 
@@ -121,8 +124,12 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
     }
 
     private fun update(message: String, progress: Int) {
+        // Throttle frequent 64 KB download callbacks to avoid flooding WorkManager.
+        val now = System.currentTimeMillis()
+        if (now - lastProgressUpdateMs < 750L && progress < 100) return
+        lastProgressUpdateMs = now
         setProgressAsync(Data.Builder().putString("status", message).putInt("progress", progress).build())
-        setForegroundAsync(foreground(message, progress))
+        setForegroundAsync(foreground(message, progress)).get(10, TimeUnit.SECONDS)
     }
 
     private fun foreground(message: String, progress: Int): ForegroundInfo {
@@ -138,7 +145,11 @@ class ClipPipelineWorker(context: Context, params: WorkerParameters) : Worker(co
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
-        return ForegroundInfo(NOTIFICATION_ID, notification)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
     }
 
     companion object {
