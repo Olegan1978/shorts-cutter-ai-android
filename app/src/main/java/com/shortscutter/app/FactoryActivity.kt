@@ -36,7 +36,7 @@ class FactoryActivity : Activity() {
             setBackgroundColor(bg)
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-        root.addView(label("🎬  AI VIDEO STUDIO", 25f, Color.WHITE, true))
+        root.addView(label("🎬  AI VIDEO STUDIO", 25f, Color.WHITE, true).apply { tag = "screen_title" })
         root.addView(label("Собственный движок • обработка прямо на телефоне", 14f, Color.LTGRAY))
         root.addView(space(12))
         val radar = button("📡 ТРЕНДЫ И ИДЕИ")
@@ -51,8 +51,9 @@ class FactoryActivity : Activity() {
         }
         root.addView(idea, params())
         intent.getStringExtra("trend_idea")?.let { idea.setText(it) }
+        intent.getStringExtra("trend_title")?.let { root.findViewWithTag<TextView>("screen_title")?.text = "🎬  $it" }
         root.addView(section("2. ДЛИТЕЛЬНОСТЬ"))
-        duration = spinner(listOf("5 секунд", "8 секунд", "10 секунд", "12 секунд"))
+        duration = spinner(listOf("12 секунд", "15 секунд", "20 секунд", "30 секунд", "45 секунд", "60 секунд"))
         root.addView(duration, params())
         root.addView(section("3. СТИЛЬ ДВИЖЕНИЯ"))
         style = spinner(listOf("Кинематографичный", "Неон", "Минимализм", "Энергичный"))
@@ -76,7 +77,7 @@ class FactoryActivity : Activity() {
     private fun startNativeRender() {
         val text = idea.text.toString().trim()
         if (text.length < 8) { idea.error = "Опиши идею подробнее"; return }
-        val seconds = duration.selectedItem.toString().substringBefore(" ").toInt()
+        val seconds = duration.selectedItem.toString().substringBefore(" ").toInt().coerceIn(12, 60)
         val visualStyle = style.selectedItem.toString()
         generate.isEnabled = false
         status.text = "Подготавливаю сцены…"
