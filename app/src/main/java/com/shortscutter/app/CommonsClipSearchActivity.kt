@@ -51,7 +51,7 @@ class CommonsClipSearchActivity : Activity() {
             setBackgroundColor(Color.rgb(13, 18, 31))
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
-        scroll.addView(root, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(root, ViewGroup.LayoutParams(-1, -2))
         root.addView(TextView(this).apply {
             text = "ПОИСК ВИДЕО В ИНТЕРНЕТЕ"
             textSize = 21f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
