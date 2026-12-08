@@ -70,6 +70,8 @@ class VideoGeneratorActivity : Activity() {
         root.addView(promptInput, params())
         root.addView(section("3. ДЛИТЕЛЬНОСТЬ"))
         durationSpinner = spinner(listOf("5 секунд", "8 секунд", "10 секунд", "12 секунд"))
+        val requestedDuration = intent.getIntExtra("video_duration", 5)
+        durationSpinner.setSelection(listOf(5, 8, 10, 12).indexOf(requestedDuration).coerceAtLeast(0))
         root.addView(durationSpinner, params())
         root.addView(section("4. КАЧЕСТВО"))
         resolutionSpinner = spinner(listOf("720p", "1080p"))
@@ -167,7 +169,7 @@ class VideoGeneratorActivity : Activity() {
 
     private fun downloadVideo(videoUrl: String): String {
         val connection = URL(videoUrl).openConnection().apply { connectTimeout = 30000; readTimeout = 120000 }
-        val fileName = "AI_Shorts_$\u007BSystem.currentTimeMillis()\u007D.mp4"
+        val fileName = "AI_Shorts_" + System.currentTimeMillis() + ".mp4"
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
