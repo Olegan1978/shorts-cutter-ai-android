@@ -141,7 +141,9 @@ class CommonsClipSearchActivity : Activity() {
             try { found.addAll(searchInternetArchive(term)) } catch (e: Exception) {
                 clipError = (clipError?.plus("; ") ?: "") + "Internet Archive: " + (e.message ?: "ошибка")
             }
-            val foundClips = found.distinctBy { it.url }.sortedBy { it.size }.take(40)
+            val foundClips = found.distinctBy { it.url }
+                .sortedWith(compareByDescending<Clip> { relevanceScore(term, it.title) }.thenByDescending { it.size })
+                .take(40)
             runOnUiThread {
                 
                 clips.clear()
@@ -150,9 +152,19 @@ class CommonsClipSearchActivity : Activity() {
                 foundClips.indices.take(requestedCount()).forEach { selected.add(it) }
                 renderResults()
                 progressText.text = "Готово к загрузке. Выбери ролики ниже."
-                status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Автоматически отмечено: " + minOf(clips.size, requestedCount()) + ". Измени выбор и нажми «СКАЧАТЬ ВЫБРАННЫЕ»."
-                if (clipError != null) status.append(" Каталог временно недоступен.")
+                status.text = if (clips.isEmpty()) "Не нашёл прямых видеофайлов с подходящей лицензией. Попробуй другую формулировку." else "Найдено видеофайлов: " + clips.size + ". Отмечено: " + minOf(clips.size, requestedCount()) + "."
+                if (clipError != null) status.append(" Один из каталогов временно недоступен.")
                 searchButton.isEnabled = true
+                if (intent.getBooleanExtra("auto_download", false)) {
+                    if (clips.isNotEmpty()) {
+                        progressText.text = "Автоматический режим: начинаю загрузку лучших совпадений…"
+                        downloadSelected()
+                    } else {
+                        progressText.text = "Автоматическая сборка остановлена: нет подходящих файлов."
+                    }
+                } else if (clips.isNotEmpty()) {
+                    status.append(" Нажми «СКАЧАТЬ ВЫБРАННЫЕ» или измени выбор.")
+                }
             }
         }
     }
@@ -273,6 +285,16 @@ class CommonsClipSearchActivity : Activity() {
             setTypeface(null, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, dp(8))
         }, params())
+    }
+
+    private fun relevanceScore(term: String, title: String): Int {
+        val words = term.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.distinct()
+        val normalized = title.lowercase()
+        return words.sumOf { word -> when {
+            normalized == word -> 8
+            normalized.contains(word) -> 3
+            else -> 0
+        } }
     }
 
     private fun requestedCount(): Int = if (::quantity.isInitialized) quantity.selectedItemPosition + 1 else 3
