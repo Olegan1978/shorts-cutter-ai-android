@@ -583,30 +583,55 @@ class MainActivity : ComponentActivity() {
         val uri = selectedVideo ?: return
         smartButton.isEnabled = false
         createButton.isEnabled = false
-        statusInfo.text = "✨ Анализирую смену кадров, звук и паузы. Подожди…"
+        statusInfo.text = "✨ Анализирую изображение, движение и смены сцен…"
         smartButton.text = "⏳ АНАЛИЗИРУЮ…"
         worker.execute {
             try {
-                val starts = analyzeSmartMoments(uri) { done, total ->
-                    runOnUiThread { statusInfo.text = "✨ Анализ видео: $done из $total проверок…" }
+                val result = com.shortscutter.app.analysis.LocalHighlightAnalyzer(this).analyze(
+                    uri,
+                    clipLengthSeconds * 1000L,
+                    10
+                ) { done, total ->
+                    runOnUiThread {
+                        statusInfo.text = "✨ Визуальный анализ: $done из $total кадров…"
+                    }
                 }
                 runOnUiThread {
                     smartButton.isEnabled = true
                     smartButton.text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
                     createButton.isEnabled = true
-                    if (starts.isEmpty()) {
-                        statusInfo.text = "Не удалось найти подходящие фрагменты. Попробуй обычную нарезку."
-                    } else {
-                        statusInfo.text = "✨ Найдено фрагментов: ${starts.size}. Начинаю нарезку…"
-                        startExport(uri, starts)
+                    if (result.highlights.isEmpty()) {
+                        statusInfo.text = "Не удалось выделить интересные фрагменты. Попробуй другую длительность."
+                        return@runOnUiThread
                     }
+                    val labels = result.highlights.mapIndexed { index, item ->
+                        "\${index + 1}. \${formatTime(item.startMs)}–\${formatTime(item.endMs)} · \${item.score}/100\n\${item.reasons.joinToString(" · ")}"
+                    }.toTypedArray()
+                    val checked = BooleanArray(labels.size) { true }
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Найденные моменты · \${labels.size}")
+                        .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                            checked[which] = isChecked
+                        }
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("СОЗДАТЬ ВЫБРАННЫЕ") { _, _ ->
+                            val chosen = result.highlights.filterIndexed { index, _ -> checked[index] }
+                            if (chosen.isEmpty()) {
+                                statusInfo.text = "Не выбраны фрагменты для монтажа."
+                            } else {
+                                statusInfo.text = "Подготовка \${chosen.size} выбранных фрагментов…"
+                                startExport(uri, chosen.map { it.startMs }, chosen.first().endMs - chosen.first().startMs)
+                            }
+                        }
+                        .show()
+                    statusInfo.text = "Готово: найдено \${result.highlights.size} кандидатов. Выбери лучшие."
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     smartButton.isEnabled = true
                     smartButton.text = "✨ НАЙТИ ЛУЧШИЕ МОМЕНТЫ"
                     createButton.isEnabled = true
-                    statusInfo.text = "Ошибка анализа: ${e.message ?: "неизвестная ошибка"}"
+                    statusInfo.text = "Ошибка анализа: \${e.message ?: "неизвестная ошибка"}"
                 }
             }
         }
