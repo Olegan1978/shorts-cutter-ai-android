@@ -30,6 +30,9 @@ class FactoryActivity : Activity() {
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
         root.addView(label("🎬  AI SHORTS FACTORY", 25f, Color.WHITE, true))
         root.addView(label("Создание коротких видео по тексту", 14f, Color.LTGRAY))
+        val radarButton = button("📡 ОТКРЫТЬ TREND RADAR")
+        radarButton.setOnClickListener { startActivity(android.content.Intent(this, TrendRadarActivity::class.java)) }
+        root.addView(radarButton, params())
         root.addView(space(18))
         root.addView(section("1. ОПИШИ СВОЮ ИДЕЮ"))
         prompt = EditText(this).apply {
@@ -39,6 +42,7 @@ class FactoryActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12)); setBackgroundColor(panel)
         }
         root.addView(prompt, params())
+        intent.getStringExtra("trend_idea")?.let { prompt.setText(it) }
         root.addView(section("2. ТЕМАТИКА"))
         genre = spinner(listOf("Автовыбор темы", "Кино и экшен", "Фантастика", "Мультфильмы", "Юмор", "Истории из жизни", "Факты и открытия", "Путешествия", "Природа и животные", "Еда", "Музыка", "Обучение", "Мотивация", "Ужасы и мистика", "Игры", "Спорт", "Реклама и бизнес"))
         root.addView(genre, params())
