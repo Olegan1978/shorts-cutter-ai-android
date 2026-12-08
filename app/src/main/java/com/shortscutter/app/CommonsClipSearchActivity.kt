@@ -154,7 +154,7 @@ class CommonsClipSearchActivity : Activity() {
 
                     val aspect = intent.getStringExtra("aspect_filter") ?: "any"
                     val foundClips = found.distinctBy { it.url }
-                        .filter { clip -> aspect == "any" || matchesAspect(clip.width, clip.height, aspect) }
+                        .filter { clip -> aspect == "any" || clip.width <= 0 || clip.height <= 0 || matchesAspect(clip.width, clip.height, aspect) }
                         .sortedWith(compareByDescending<Clip> { relevanceScore(term, it.title) }.thenByDescending { it.size })
                         .take(40)
 
@@ -278,7 +278,7 @@ class CommonsClipSearchActivity : Activity() {
             clips.forEachIndexed { index, clip ->
                 val check = CheckBox(this).apply {
                     setTextColor(Color.WHITE); textSize = 13f
-                    text = clip.title + "\\n" + clip.source + " • " + clip.license + " • " + (clip.size / 1024L / 1024L) + " МБ"
+                    text = clip.title + "\\n" + clip.source + " • " + clip.license + " • " + (clip.size / 1024L / 1024L) + " МБ" + if (clip.width > 0 && clip.height > 0) " • ${clip.width}×${clip.height}" else " • формат неизвестен"
                     setOnCheckedChangeListener { _, checked ->
                         if (checked && selected.size < 6) selected.add(index)
                         else if (checked) { isChecked = false; Toast.makeText(this@CommonsClipSearchActivity, "Максимум 6 роликов", Toast.LENGTH_SHORT).show() }
