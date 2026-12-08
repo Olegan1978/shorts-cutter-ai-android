@@ -43,7 +43,7 @@ class AutoSearchWorker(context: Context, params: WorkerParameters) : Worker(cont
         var totalSaved = 0
         var emptyRounds = 0
         return try {
-            setForegroundAsync(foreground("Автопоиск запущен", 0)).get(15, TimeUnit.SECONDS)
+            setForegroundAsync(foreground("Автопоиск запущен", 0, maxClips)).get(15, TimeUnit.SECONDS)
             while (!isStopped && System.currentTimeMillis() < deadline && (maxClips == 0 || totalSaved < maxClips)) {
                 val topic = topics[topicIndex % topics.size]
                 topicIndex++
@@ -114,7 +114,7 @@ class AutoSearchWorker(context: Context, params: WorkerParameters) : Worker(cont
             val mime = info.optString("mime")
             val size = info.optLong("size", 0L)
             val url = info.optString("url")
-            if ((mime != "video/mp4" && mime != "video/webm") || size !in 1024L..(120L * 1024L * 1024L) || !url.startsWith("https://")) continue
+            if ((mime != "video/mp4" && mime != "video/webm") || size !in 1024L..(120L * 1024L * 1024L) || url.startsWith("https://") == false) continue
             val meta = info.optJSONObject("extmetadata")
             val license = clean(meta?.optJSONObject("LicenseShortName")?.optString("value") ?: "")
             if (!(license.contains("CC BY", true) || license.contains("CC0", true) || license.contains("Public domain", true))) continue
@@ -202,6 +202,19 @@ class AutoSearchWorker(context: Context, params: WorkerParameters) : Worker(cont
         val folder = applicationContext.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: applicationContext.filesDir
         file.copyTo(File(folder, name), true)
         return folder.absolutePath
+    }
+
+    private fun getText(address: String): String {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15000
+        connection.readTimeout = 25000
+        connection.setRequestProperty("User-Agent", "ShortsCutterAI/1.5")
+        return try {
+            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun clean(value: String) = android.text.Html.fromHtml(value, android.text.Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
