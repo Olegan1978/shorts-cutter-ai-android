@@ -24,12 +24,9 @@ class FactoryActivity : Activity() {
     private val accent = Color.rgb(91, 156, 255)
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var idea: EditText
-    private lateinit var duration: Spinner
-    private lateinit var style: Spinner
     private lateinit var videoFormat: Spinner
     private lateinit var status: TextView
     private lateinit var generate: Button
-    private lateinit var voiceover: CheckBox
     private var selectedClipPaths: ArrayList<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,13 +53,7 @@ class FactoryActivity : Activity() {
         root.addView(idea, params())
         intent.getStringExtra("trend_idea")?.let { idea.setText(it) }
         intent.getStringExtra("trend_title")?.let { root.findViewWithTag<TextView>("screen_title")?.text = "🎬  $it" }
-        root.addView(section("2. ДЛИТЕЛЬНОСТЬ"))
-        duration = spinner(listOf("12 секунд", "15 секунд", "20 секунд", "30 секунд", "45 секунд", "60 секунд"))
-        root.addView(duration, params())
-        root.addView(section("3. СТИЛЬ ДВИЖЕНИЯ"))
-        style = spinner(listOf("Кинематографичный", "Неон", "Минимализм", "Энергичный"))
-        root.addView(style, params())
-        root.addView(section("4. ФОРМАТ ВИДЕО"))
+        root.addView(section("2. ФОРМАТ ГОТОВОГО ВИДЕО"))
         videoFormat = spinner(listOf("9:16 — вертикальный (TikTok / Shorts)", "16:9 — горизонтальный (YouTube)", "1:1 — квадратный"))
         root.addView(videoFormat, params())
         val spec = TextView(this).apply {
@@ -88,16 +79,9 @@ class FactoryActivity : Activity() {
             startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java).putExtra("search_query", search), 4102)
         }
         root.addView(footage, params())
-        voiceover = CheckBox(this).apply {
-            text = "Добавить дополнительную русскую озвучку (по желанию)"
-            isChecked = false
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
-        }
-        root.addView(voiceover, params())
-        generate = button("СОЗДАТЬ ВИДЕО НА ТЕЛЕФОНЕ")
-        generate.setOnClickListener { startNativeRender() }
+        generate = button("СОБРАТЬ ИЗ СКАЧАННЫХ ВИДЕО")
+        generate.isEnabled = false
+        generate.setOnClickListener { assembleDownloadedClips() }
         root.addView(generate, params())
         status = label("Готов к созданию. Видео будет сохранено в галерею.", 14f, Color.rgb(174, 205, 255))
         root.addView(status, params())
@@ -113,18 +97,21 @@ class FactoryActivity : Activity() {
         if (requestCode == 4102 && resultCode == Activity.RESULT_OK) {
             selectedClipPaths = data?.getStringArrayListExtra("clip_paths")
             status.text = "Выбрано реальных видео: " + (selectedClipPaths?.size ?: 0) + "."
-            if (data?.getBooleanExtra("auto_render", false) == true) startNativeRender()
-            else status.append(" Нажми «Создать видео».")
+            if (data?.getBooleanExtra("auto_render", false) == true) assembleDownloadedClips()
+            else {
+                generate.isEnabled = !selectedClipPaths.isNullOrEmpty()
+                status.append(" Нажми «Собрать из скачанных видео».")
+            }
         }
     }
 
-    private fun startNativeRender() {
-        val text = idea.text.toString().trim()
-        if (text.length < 8) { idea.error = "Опиши идею подробнее"; return }
-        val seconds = duration.selectedItem.toString().substringBefore(" ").toInt().coerceIn(12, 60)
-        val visualStyle = style.selectedItem.toString()
-        val addVoice = voiceover.isChecked
+    private fun assembleDownloadedClips() {
         val clips = selectedClipPaths?.toList().orEmpty()
+        if (clips.isEmpty()) {
+            status.text = "Сначала найди и скачай реальные видеосцены."
+            generate.isEnabled = false
+            return
+        }
         val dimensions = when (videoFormat.selectedItemPosition) {
             1 -> Pair(1280, 720)
             2 -> Pair(720, 720)
@@ -135,14 +122,8 @@ class FactoryActivity : Activity() {
         executor.execute {
             try {
                 val output = File(cacheDir, "shorts_" + System.currentTimeMillis() + ".mp4")
-                if (clips.isNotEmpty()) DownloadedClipsRenderer(this).render(clips, output, dimensions.first, dimensions.second)
-                else NativeVideoRenderer(this).render(text, seconds, visualStyle, output) { frame, total ->
-                    runOnUiThread { status.text = "Рендер видео: ${(frame * 100 / total).coerceIn(0,100)}%" }
-                }
-                if (addVoice) {
-                    runOnUiThread { status.text = "Создаю русскую озвучку и добавляю её в видео…" }
-                    NativeSpeechNarrator(this).addRussianVoice(output, makeNarration(text, seconds))
-                }
+                DownloadedClipsRenderer(this).render(clips, output, dimensions.first, dimensions.second)
+
                 val saved = saveToGallery(output)
                 output.delete()
                 runOnUiThread {
@@ -158,18 +139,6 @@ class FactoryActivity : Activity() {
         }
     }
 
-
-    private fun makeNarration(prompt: String, seconds: Int): String {
-        val topic = Regex("«([^»]+)»").find(prompt)?.groupValues?.get(1)
-            ?: prompt.lines().firstOrNull { it.isNotBlank() }?.take(180)
-            ?: "Новая история"
-        val contextLine = Regex("Текст для понимания темы:\\s*([^\\n]+)").find(prompt)?.groupValues?.get(1)?.take((seconds * 5).coerceIn(40, 260))
-        return buildString {
-            append("Сегодня наша история о теме: ").append(topic).append(". ")
-            if (!contextLine.isNullOrBlank()) append(contextLine).append(". ")
-            if (seconds >= 20) append("В этой истории важно не только то, что произошло, но и почему это произошло. Дослушай до конца — самое интересное впереди.")
-        }
-    }
 
     private fun saveToGallery(file: File): String {
         val name = "AI_Studio_${System.currentTimeMillis()}.mp4"
