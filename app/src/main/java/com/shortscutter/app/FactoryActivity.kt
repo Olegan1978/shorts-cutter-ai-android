@@ -26,6 +26,7 @@ class FactoryActivity : Activity() {
     private lateinit var idea: EditText
     private lateinit var duration: Spinner
     private lateinit var style: Spinner
+    private lateinit var videoFormat: Spinner
     private lateinit var status: TextView
     private lateinit var generate: Button
     private lateinit var voiceover: CheckBox
@@ -61,8 +62,11 @@ class FactoryActivity : Activity() {
         root.addView(section("3. СТИЛЬ ДВИЖЕНИЯ"))
         style = spinner(listOf("Кинематографичный", "Неон", "Минимализм", "Энергичный"))
         root.addView(style, params())
+        root.addView(section("4. ФОРМАТ ВИДЕО"))
+        videoFormat = spinner(listOf("9:16 — вертикальный (TikTok / Shorts)", "16:9 — горизонтальный (YouTube)", "1:1 — квадратный"))
+        root.addView(videoFormat, params())
         val spec = TextView(this).apply {
-            text = "ФОРМАТ: 9:16 • 720p • 24 FPS\nРендер выполняется локально. Интернет и API-ключ не нужны."
+            text = "Кадрирование под выбранный формат • 720p • 24 FPS\nРендер выполняется локально. Интернет и API-ключ не нужны."
             setTextColor(Color.WHITE); textSize = 14f
             setPadding(dp(14), dp(14), dp(14), dp(14)); setBackgroundColor(panel)
         }
@@ -85,8 +89,8 @@ class FactoryActivity : Activity() {
         }
         root.addView(footage, params())
         voiceover = CheckBox(this).apply {
-            text = "Добавить русскую озвучку в видео"
-            isChecked = true
+            text = "Добавить дополнительную русскую озвучку (по желанию)"
+            isChecked = false
             textSize = 15f
             setTextColor(Color.WHITE)
             buttonTintList = android.content.res.ColorStateList.valueOf(accent)
@@ -121,12 +125,17 @@ class FactoryActivity : Activity() {
         val visualStyle = style.selectedItem.toString()
         val addVoice = voiceover.isChecked
         val clips = selectedClipPaths?.toList().orEmpty()
+        val dimensions = when (videoFormat.selectedItemPosition) {
+            1 -> Pair(1280, 720)
+            2 -> Pair(720, 720)
+            else -> Pair(720, 1280)
+        }
         generate.isEnabled = false
         status.text = if (clips.isNotEmpty()) "Собираю ролик из реальных сцен…" else "Подготавливаю сцены…"
         executor.execute {
             try {
                 val output = File(cacheDir, "shorts_" + System.currentTimeMillis() + ".mp4")
-                if (clips.isNotEmpty()) DownloadedClipsRenderer(this).render(clips, output)
+                if (clips.isNotEmpty()) DownloadedClipsRenderer(this).render(clips, output, dimensions.first, dimensions.second)
                 else NativeVideoRenderer(this).render(text, seconds, visualStyle, output) { frame, total ->
                     runOnUiThread { status.text = "Рендер видео: ${(frame * 100 / total).coerceIn(0,100)}%" }
                 }
