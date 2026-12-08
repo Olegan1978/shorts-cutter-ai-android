@@ -10,6 +10,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import androidx.activity.ComponentActivity
 
 class FactoryActivity : ComponentActivity() {
@@ -45,12 +47,24 @@ class FactoryActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(31, 42, 61))
         }
         root.addView(search, params())
+        root.addView(TextView(this).apply {
+            text = "ФОРМАТ КАДРА"
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(4), dp(12), dp(4), dp(2))
+        }, params())
+        val ratio = Spinner(this).apply {
+            adapter = ArrayAdapter(this@FactoryActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Любой формат", "9:16 — вертикальный", "16:9 — горизонтальный", "1:1 — квадратный"))
+        }
+        root.addView(ratio, params())
         val go = Button(this).apply {
             text = "🔎 ИСКАТЬ ВИДЕО"
             isAllCaps = false
             setOnClickListener {
                 startActivity(Intent(this@FactoryActivity, CommonsClipSearchActivity::class.java)
-                    .putExtra("search_query", search.text.toString().trim()))
+                    .putExtra("search_query", search.text.toString().trim())
+                    .putExtra("aspect_filter", when (ratio.selectedItemPosition) { 1 -> "9:16"; 2 -> "16:9"; 3 -> "1:1"; else -> "any" }))
             }
         }
         root.addView(go, params())
