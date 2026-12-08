@@ -146,9 +146,6 @@ class CommonsClipSearchActivity : Activity() {
                             clips.clear()
                             clips.addAll(foundClips)
                             selected.clear()
-                            if (intent.getBooleanExtra("auto_download", false)) {
-                                foundClips.indices.take(3).forEach { selected.add(it) }
-                            }
                             renderResults()
                             progressText.text = "Готово к загрузке. Выбери ролики ниже."
                             status.text = if (clips.isEmpty())
@@ -157,15 +154,8 @@ class CommonsClipSearchActivity : Activity() {
                             if (clipError != null) status.append(" Один из каталогов временно недоступен.")
                             searchButton.isEnabled = true
 
-                            if (intent.getBooleanExtra("auto_download", false)) {
-                                if (clips.isNotEmpty()) {
-                                    progressText.text = "Автоматический режим: начинаю загрузку лучших совпадений…"
-                                    downloadSelected()
-                                } else {
-                                    progressText.text = "Автоматическая сборка остановлена: нет подходящих файлов."
-                                }
-                            } else if (clips.isNotEmpty()) {
-                                status.append(" Нажми «СКАЧАТЬ ВЫБРАННЫЕ» или измени выбор.")
+                            if (clips.isNotEmpty()) {
+                                status.append(" Отметь нужные ролики и нажми «СКАЧАТЬ ВЫБРАННЫЕ».")
                             }
                         } catch (e: Exception) {
                             searchButton.isEnabled = true
