@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.*
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -14,12 +15,17 @@ import java.util.concurrent.atomic.AtomicReference
 
 @UnstableApi
 class DownloadedClipsRenderer(private val context: Context) {
-    fun render(paths: List<String>, output: File) {
+    fun render(paths: List<String>, output: File, width: Int = 720, height: Int = 1280) {
         require(paths.isNotEmpty()) { "Не выбраны видеосцены" }
         val items = paths.map { path ->
             val file = File(path)
             require(file.exists() && file.length() > 1024L) { "Не найден загруженный видеофрагмент" }
-            EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file))).build()
+            val presentation = Presentation.createForWidthAndHeight(
+                width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+            )
+            EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file)))
+                .setEffects(Effects(emptyList(), listOf(presentation)))
+                .build()
         }
         val composition = Composition.Builder(EditedMediaItemSequence.Builder(items).build()).build()
         val mainHandler = Handler(Looper.getMainLooper())
