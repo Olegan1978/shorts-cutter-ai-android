@@ -1,17 +1,13 @@
 package com.shortscutter.app
 
 import android.app.Activity
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.*
-import java.io.File
-import java.util.concurrent.Executors
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 
 /**
  * Native on-device motion-video studio. No browser handoff and no paid API.
@@ -22,12 +18,9 @@ class FactoryActivity : Activity() {
     private val bg = Color.rgb(13, 18, 31)
     private val panel = Color.rgb(25, 34, 52)
     private val accent = Color.rgb(91, 156, 255)
-    private val executor = Executors.newSingleThreadExecutor()
     private lateinit var idea: EditText
     private lateinit var videoFormat: Spinner
     private lateinit var status: TextView
-    private lateinit var generate: Button
-    private var selectedClipPaths: ArrayList<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,97 +63,62 @@ class FactoryActivity : Activity() {
             startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java)
                 .putExtra("search_query", search)
                 .putExtra("auto_download", true)
-                .putExtra("auto_render", true), 4102)
+                .putExtra("auto_render", true)
+                .putExtra("video_width", selectedDimensions().first)
+                .putExtra("video_height", selectedDimensions().second), 4102)
         }
         root.addView(auto, params())
         val footage = button("🌍 НАЙТИ РЕАЛЬНЫЕ ВИДЕО И СЦЕНЫ")
         footage.setOnClickListener {
             val search = idea.text.toString().trim().lines().firstOrNull { it.isNotBlank() } ?: ""
-            startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java).putExtra("search_query", search), 4102)
+            startActivityForResult(Intent(this, CommonsClipSearchActivity::class.java)
+                .putExtra("search_query", search)
+                .putExtra("video_width", selectedDimensions().first)
+                .putExtra("video_height", selectedDimensions().second), 4102)
         }
         root.addView(footage, params())
-        generate = button("СОБРАТЬ ИЗ СКАЧАННЫХ ВИДЕО")
-        generate.isEnabled = false
-        generate.setOnClickListener { assembleDownloadedClips() }
-        root.addView(generate, params())
         status = label("Готов к созданию. Видео будет сохранено в галерею.", 14f, Color.rgb(174, 205, 255))
         root.addView(status, params())
         root.addView(space(12))
-        root.addView(label("Текущая версия движка создаёт анимированные сцены, движение камеры, эффекты и титры из твоего описания. Фотореалистичные AI-персонажи и генерация новых реалистичных кадров — следующий отдельный этап; сейчас они не имитируются.", 12f, Color.GRAY))
         setContentView(scroll)
+        observeBackgroundWork()
     }
 
 
     @Deprecated("Legacy activity result used for compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 4102 && resultCode == Activity.RESULT_OK) {
-            selectedClipPaths = data?.getStringArrayListExtra("clip_paths")
-            status.text = "Выбрано реальных видео: " + (selectedClipPaths?.size ?: 0) + "."
-            if (data?.getBooleanExtra("auto_render", false) == true) assembleDownloadedClips()
-            else {
-                generate.isEnabled = !selectedClipPaths.isNullOrEmpty()
-                status.append(" Нажми «Собрать из скачанных видео».")
-            }
+        if (requestCode == 4102 && resultCode == Activity.RESULT_OK &&
+            data?.getBooleanExtra("background_work", false) == true) {
+            status.text = "Загрузка и сборка запущены в фоне. Можно переходить на другие экраны или свернуть приложение. Ход работы виден в уведомлении."
         }
     }
 
-    private fun assembleDownloadedClips() {
-        val clips = selectedClipPaths?.toList().orEmpty()
-        if (clips.isEmpty()) {
-            status.text = "Сначала найди и скачай реальные видеосцены."
-            generate.isEnabled = false
-            return
-        }
-        val dimensions = when (videoFormat.selectedItemPosition) {
-            1 -> Pair(1280, 720)
-            2 -> Pair(720, 720)
-            else -> Pair(720, 1280)
-        }
-        generate.isEnabled = false
-        status.text = if (clips.isNotEmpty()) "Собираю ролик из реальных сцен…" else "Подготавливаю сцены…"
-        executor.execute {
-            try {
-                val output = File(cacheDir, "shorts_" + System.currentTimeMillis() + ".mp4")
-                DownloadedClipsRenderer(this).render(clips, output, dimensions.first, dimensions.second)
-
-                val saved = saveToGallery(output)
-                output.delete()
-                runOnUiThread {
-                    status.text = "ГОТОВО! Видео сохранено: $saved"
-                    generate.isEnabled = true
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.text = "Ошибка рендера: ${e.message ?: "неизвестная ошибка"}"
-                    generate.isEnabled = true
-                }
-            }
-        }
+    private fun selectedDimensions(): Pair<Int, Int> = when (videoFormat.selectedItemPosition) {
+        1 -> Pair(1280, 720)
+        2 -> Pair(720, 720)
+        else -> Pair(720, 1280)
     }
 
-
-    private fun saveToGallery(file: File): String {
-        val name = "AI_Studio_${System.currentTimeMillis()}.mp4"
-        if (Build.VERSION.SDK_INT >= 29) {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/AI Video Studio")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
+    private fun observeBackgroundWork() {
+        WorkManager.getInstance(applicationContext)
+            .getWorkInfosForUniqueWorkLiveData("shorts_clip_pipeline")
+            .observe(this) { infos ->
+                val work = infos.firstOrNull() ?: return@observe
+                when (work.state) {
+                    WorkInfo.State.ENQUEUED -> status.text = "Задача ожидает запуска в фоне…"
+                    WorkInfo.State.RUNNING -> {
+                        val message = work.progress.getString("status") ?: "Обработка видео в фоне…"
+                        val percent = work.progress.getInt("progress", 0)
+                        status.text = "$message ($percent%)"
+                    }
+                    WorkInfo.State.SUCCEEDED -> status.text = "ГОТОВО! Видео сохранено в Movies/AI Video Studio."
+                    WorkInfo.State.FAILED -> status.text = "Ошибка фоновой обработки: " +
+                        (work.outputData.getString("error") ?: "неизвестная ошибка")
+                    WorkInfo.State.CANCELLED -> status.text = "Фоновая обработка отменена."
+                    else -> Unit
+                }
             }
-            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("Не удалось создать видео в галерее")
-            try {
-                contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                    ?: error("Не удалось записать видео")
-                contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-                return "Галерея → Movies → AI Video Studio"
-            } catch (e: Exception) { contentResolver.delete(uri, null, null); throw e }
-        }
-        val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
-        file.copyTo(File(folder, name), overwrite = true)
-        return folder.absolutePath
     }
 
     private fun section(value: String) = label(value, 13f, Color.rgb(133, 184, 255), true)
@@ -178,8 +136,4 @@ class FactoryActivity : Activity() {
     private fun space(height: Int) = android.view.View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    override fun onDestroy() {
-        executor.shutdown()
-        super.onDestroy()
-    }
 }
